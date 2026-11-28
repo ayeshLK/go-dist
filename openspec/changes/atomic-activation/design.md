@@ -15,16 +15,24 @@
 ### Layout: one link carries the default
 
 ```
-active  -> <root>/versions/X          the only link a switch replaces
+active  -> versions/X                 the only link a switch replaces
 bin/go  -> ../active/bin/go           written once, never changes on a switch
-bin/goX -> <root>/versions/X/bin/go   per version, independent of the default
+bin/goX -> ../versions/X/bin/go       per version, independent of the default
 ```
 
-`bin/go` is relative, so the config directory stays valid if it is moved. Verified with the local Go: `go version`, `go env GOROOT` (which reports the real path, since Go resolves symlinks when it finds its root), and `go run` all work through `bin/go -> ../active/bin/go -> versions/X`, and replacing `active` with `rename(2)` switches what `bin/go` runs without touching `bin/go`.
+All three links are relative to the directory that holds them, so the whole config directory stays valid if it is moved or reached through a different path (today all of them are absolute, so moving it breaks `go`). `bin/go` follows `active`; `bin/goX` deliberately does not, so a project's `toolchain` line can always find exactly version X. Verified with the local Go: `go version`, `go env GOROOT` (which reports the real path, since Go resolves symlinks when it finds its root), and `go run` all work through `bin/go -> ../active/bin/go -> versions/X`, and replacing `active` with `rename(2)` switches what `bin/go` runs without touching `bin/go`.
 
 ### `use` order: prepare, then swap last
 
-For a version `X` that is installed: ensure `bin/goX` points at it (idempotent, harmless if left behind by a later failure); ensure `bin/go` is the link `../active/bin/go`, replacing a `bin/go` that points elsewhere (an old-layout link straight at a version resolves to the same version as `active` at that moment, so the replacement changes nothing observable); then replace `active` with one `rename(2)`. Everything before the swap is harmless on failure, and the swap either happens or does not, so the default is always the old or the new version. The existing `replaceSymlink` (create a temporary link, then rename it over the target) is the swap; `os.Rename` replaces the link itself, unlike a shell `mv` onto a link to a directory.
+For a version `X` that is installed: ensure `bin/goX` is the relative link to it (idempotent, harmless if left behind by a later failure); ensure `bin/go` is the link `../active/bin/go`; then replace `active` with one `rename(2)`. The existing `replaceSymlink` (create a temporary link, then rename it over the target) is the swap; `os.Rename` replaces the link itself, unlike a shell `mv` onto a link to a directory. From any state the current layout produces, everything before the swap is harmless on failure and the swap either happens or does not, so the default is always the old or the new version.
+
+The `bin/go` step needs care when `bin/go` is **not** already the new link, which only an earlier layout can cause. Rewriting it first would change what `go` runs if the old link and `active` disagree, or break `go` outright if `active` is missing or dangling (a chain through a missing link does not resolve). So:
+
+- `bin/go` missing: create the chain link first. `go` was already unavailable, so nothing can get worse.
+- `bin/go` an old-layout link to a version, and `active` resolves to that same version: rewrite it first. It runs the same version before and after, so the rewrite is invisible.
+- `bin/go` an old-layout link to a version, but `active` names a different version, is missing, or dangles: swap `active` first and rewrite `bin/go` afterwards, so a failure at the swap leaves `go` running what it ran before.
+
+The guarantee is therefore: **all-or-nothing from every state the current layout can produce, and from a consistent earlier layout; an inconsistent earlier layout is repaired by the first successful activation.** If the deferred rewrite fails after a successful swap, the error says `active` now names X but its `go` command could not be updated, and that `go-dist use X` retries it. That exception exists only for machines that ran a development build.
 
 ### Error wording
 
@@ -36,10 +44,11 @@ The repair of a default whose `bin/go` points at the removed version while `acti
 
 ### Existing installs
 
-A machine used with a development build has `bin/go` pointing directly at a version. The next `use`, `install`, or `uninstall` that activates rewrites it. Until then it keeps working, because it still points at a real version. No release has shipped, so nothing else needs migrating.
+A machine used with a development build has absolute links, and `bin/go` pointing directly at a version. The next command that **activates** a version (`use`, `install`, or `uninstall` of the default) rewrites them to the new layout. Commands that do not activate (`list`, `version`, project-mode `install`, and `uninstall` of a non-default version) leave `bin/go` alone, so it keeps its old target, and keeps working, until then. An absolute `bin/goX` that already points at the right version is rewritten to the relative form the next time something ensures it. No release has shipped, so nothing else needs migrating.
 
 ## Risks / Trade-offs
 
 - A symlink chain adds one hop to every `go` invocation. → Negligible, and verified to work with Go's root discovery, `go run`, and `GOROOT` reporting.
 - A tool that resolves `bin/go` itself would see the `active` indirection. → `go` resolves to the real toolchain path, as shown by `go env GOROOT`; the README states the layout.
-- An old-layout `bin/go` left in place by a crash between old-style steps. → Any later activation rewrites it, and it still points at a real version meanwhile.
+- An old-layout `bin/go` left in place by a crash between old-style steps. → Any later activation rewrites it (in the order above so `go` never breaks), and it still points at a real version meanwhile.
+- Relative links resolve against the directory holding them. → That is what makes the directory movable, and `pointsInto` already resolves relative targets.

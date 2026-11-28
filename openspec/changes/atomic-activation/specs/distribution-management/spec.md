@@ -61,6 +61,21 @@ The CLI SHALL allow users to select an installed Go distribution as the machine-
 - **WHEN** switching the default to 1.26.2 fails part of the way
 - **THEN** the default is still 1.25.0, with ordinary `go` commands still running 1.25.0, and the CLI exits with an error
 
+#### Scenario: Switching from an earlier layout keeps go working
+- **GIVEN** the `go` command still points straight at 1.25.0, as an earlier layout left it, the default is missing or names a different version, and 1.26.2 is installed
+- **WHEN** switching the default to 1.26.2 fails
+- **THEN** the `go` command still runs 1.25.0
+
+#### Scenario: A successful switch repairs an earlier layout
+- **GIVEN** the `go` command points straight at 1.25.0 while the default names 1.26.2, and 1.27.4 is installed
+- **WHEN** a user switches the default to 1.27.4
+- **THEN** the default is 1.27.4 and the `go` command runs 1.27.4
+
+#### Scenario: The managed directory can be moved
+- **GIVEN** a default is set
+- **WHEN** the go-dist config directory is moved to another path
+- **THEN** the `go` command and the versioned commands in its `bin` directory still run the same versions
+
 #### Scenario: The go command follows the default
 - **GIVEN** the default is switched from 1.25.0 to 1.26.2
 - **WHEN** a user runs the `go` command
