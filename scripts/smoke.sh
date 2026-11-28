@@ -117,4 +117,32 @@ if (cd project && PATH="$managed_bin" GOTOOLCHAIN=path "$managed_bin/go" version
   exit 1
 fi
 
+# Optional: install the newest stable release (not pinned, so only shapes are asserted).
+if [[ "${SMOKE_LATEST:-}" == 1 ]]; then
+  latest_output="$("$bin" install latest)"
+  echo "$latest_output"
+  resolved="$(sed -n 's/^Resolved latest to Go //p' <<<"$latest_output")"
+  [[ "$resolved" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]   # a stable version, never an rc or beta
+  if [[ "$resolved" == "$DEFAULT_VERSION" || "$resolved" == "$PROJECT_VERSION" ]]; then
+    echo "latest resolved to an already-installed fixture version ($resolved); skipping install assertions"
+  else
+    grep -qF "Installed Go $resolved in " <<<"$latest_output"
+    grep -qxF "* go$resolved" <<<"$("$bin" list)"
+    latest_go="$(GOTOOLCHAIN=path go version)"
+    echo "$latest_go"
+    [[ "$latest_go" == *"go$resolved "* ]]
+
+    # Re-running warns and succeeds for the version the first run resolved, and
+    # tolerates a newer release published in the meantime.
+    again_stdout="$("$bin" install latest 2>"$work/latest.err")"
+    again="$(sed -n 's/^Resolved latest to Go //p' <<<"$again_stdout")"
+    if [[ "$again" == "$resolved" ]]; then
+      grep -q "Go $resolved is already installed" "$work/latest.err"
+      ! grep -q "Installed Go" <<<"$again_stdout"
+    else
+      echo "a newer release ($again) was published during the run; skipping the re-run assertion"
+    fi
+  fi
+fi
+
 echo "Smoke test passed"

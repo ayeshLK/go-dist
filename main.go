@@ -93,10 +93,21 @@ func run(args []string, out, errOut io.Writer, pathEnv string) error {
 	}
 }
 
-// installCommand installs a version and makes it the machine-wide default.
+// installCommand installs a version, or the newest stable release when the
+// version is "latest", and makes it the machine-wide default.
 // Installing a version that is already installed is not an error: it warns on
 // errOut, changes nothing, and succeeds, so it stays safe to re-run in scripts.
 func installCommand(store *store, version string, out, errOut io.Writer, pathEnv string) error {
+	// "latest" is an exact, case-sensitive keyword for install only. It is resolved
+	// before any version cleaning and announced before the download starts.
+	if version == "latest" {
+		resolved, err := store.latest()
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "Resolved latest to Go %s\n", resolved)
+		version = resolved
+	}
 	res, err := store.install(version)
 	if errors.Is(err, errAlreadyInstalled) {
 		v, _ := cleanVersion(version)
@@ -123,6 +134,7 @@ Usage:
 
 Commands:
   install <version>  Download an official Go release and make it the default
+                     (use "latest" for the newest stable release)
   list               List managed releases and mark the active default
   use <version>      Select the default for ordinary go commands
   version            Print the go-dist version

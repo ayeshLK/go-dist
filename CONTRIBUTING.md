@@ -20,4 +20,4 @@ make check
 scripts/smoke.sh
 ```
 
-Set `GODIST_BIN` to an absolute path to test a prebuilt binary instead of building one (release verification does this). Set `EXPECT_ARCH` (`amd64` or `arm64`) to assert the machine architecture. CI runs it natively on Linux and macOS for both architectures.
+Set `SMOKE_LATEST=1` to also install the newest stable Go (an extra download of roughly 70 MB, not pinned to a version); CI enables it on one platform. Set `GODIST_BIN` to an absolute path to test a prebuilt binary instead of building one (release verification does this). Set `EXPECT_ARCH` (`amd64` or `arm64`) to assert the machine architecture. CI runs it natively on Linux and macOS for both architectures.
