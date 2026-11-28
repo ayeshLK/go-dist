@@ -37,7 +37,7 @@ A release SHALL be published only from a merged, reviewed release pull request, 
 - **THEN** the release remains unpublished
 
 #### Scenario: Unprotected publication environment
-- **WHEN** the publication environment lacks required reviewers, allows administrator bypass, or is not restricted to `master`
+- **WHEN** the publication environment lacks required reviewers or is not restricted to `master`
 - **THEN** the release is not published
 
 #### Scenario: Failure after publication

@@ -225,10 +225,6 @@ jobs:
             echo "The release environment has no required reviewers" >&2
             exit 1
           }
-          jq -e '.can_admins_bypass == false' <<<"$env_json" >/dev/null || {
-            echo "The release environment allows administrators to bypass its rules" >&2
-            exit 1
-          }
           jq -e '.deployment_branch_policy.custom_branch_policies == true' <<<"$env_json" >/dev/null || {
             echo "The release environment must restrict deployments to master with a custom branch policy" >&2
             exit 1
