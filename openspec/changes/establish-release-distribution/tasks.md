@@ -15,16 +15,17 @@
 
 ## 3. Installer
 
-- [ ] 3.1 Add `scripts/install.sh` with platform checks, stable-release resolution, checksum and Cosign verification against the pinned identity, and atomic replacement. Add `scripts/test-installer-trust.sh`. Verify the test shows a successful install from a local release directory and that a checksum mismatch, a failing Cosign, and an unsupported platform leave an existing executable unchanged.
+- [ ] 3.1 Add `scripts/install.sh` with platform checks, stable-release resolution, manifest signature and signed-version check against the requested tag, exact-archive checksum and Cosign verification against the pinned identity, and atomic replacement. Add `scripts/test-installer-trust.sh`. Verify the test shows a successful install from a local release directory and that a checksum mismatch, a failing Cosign, an unsupported platform, and a validly signed archive and manifest for a different release leave an existing executable unchanged.
 - [ ] 3.2 Add `scripts/uninstall.sh`. Verify it removes only the executable and leaves a managed-distributions directory intact.
 - [ ] 3.3 Document install, upgrade, uninstall, and manual `cosign verify-blob` verification in the README, and add `SECURITY.md` stating the pinned identity and issuer, supported versions, and private vulnerability reporting. Verify the documented commands run as written against a local release directory.
-- [ ] 3.4 Run the release-build and installer tests in CI as a separate job. Verify the job reports its own result on a pull request.
+- [ ] 3.4 Let `scripts/smoke.sh` accept a prebuilt binary (`GODIST_BIN`) and keep PR CI using the freshly built binary. Verify PR CI still passes and the script rejects an unusable `GODIST_BIN`.
+- [ ] 3.5 Run the release-build and installer tests in CI as a separate job. Verify the job reports its own result on a pull request.
 
 ## 4. Release automation
 
-- [ ] 4.1 Add `release-please-config.json`, `.release-please-manifest.json`, and `.github/workflows/release-please.yml` (workflow_dispatch, SHA-pinned, minimal permissions), with `release-as` for the first release. Verify `actionlint` passes and the config validates against the Release Please schema.
-- [ ] 4.2 Add `.github/workflows/release.yml` with the prepare, build-release, verify-installers (four native targets), verify-signed-artifacts, and publish jobs described in the design, with every action pinned to a full commit SHA and only the signing job granted `id-token: write`. Verify `actionlint` passes and each gate in `prepare` fails for its negative case when reasoned through against the workflow.
-- [ ] 4.3 Maintainer setup: create the `release` environment with a required reviewer and no self-review, and add the optional `RELEASE_PLEASE_TOKEN` secret. Verify with `gh api repos/ayeshLK/go-dist/environments`.
+- [ ] 4.1 Add `release-please-config.json`, `.release-please-manifest.json`, and `.github/workflows/release-please.yml` (workflow_dispatch, SHA-pinned, minimal permissions, failing when `RELEASE_PLEASE_TOKEN` is missing), with `release-as` for the first release. Verify `actionlint` passes and the config validates against the Release Please schema.
+- [ ] 4.2 Add `.github/workflows/release.yml` with the prepare (approval evidence, recovery-commit ancestry, `make check`, race), build-release, verify-installers (four native targets, runner-architecture assertion, isolated environment, binary installed from the signed archive), verify-signed-artifacts, publish (with the environment preflight), and post-publish jobs described in the design, plus the `verify_published_tag` re-run path, with every action pinned to a full commit SHA and only the signing job granted `id-token: write`. Verify `actionlint` passes and each gate fails for its negative case when reasoned through against the workflow.
+- [ ] 4.3 Maintainer setup: create the `release` environment with a required reviewer, administrator bypass disabled, and deployments restricted to `master`; add the required, repository-scoped `RELEASE_PLEASE_TOKEN` secret; and consider a `master` rule requiring PR review. Verify with `gh api repos/ayeshLK/go-dist/environments/release` and by running the preflight.
 
 ## 5. Integration verification
 
@@ -33,5 +34,5 @@
 ## Workflow follow-up
 
 - After the PR merges, run Prepare release, review and merge the release PR, then run Publish release and approve the `release` environment.
-- Verify the first release: the asset set, `cosign verify-blob` for each asset with the pinned identity, and `install.sh` on a clean machine reporting `go-dist 0.1.0` from `go-dist version`.
+- Verify the first release: the asset set, `cosign verify-blob` for each asset with the pinned identity, the `post-publish` result (re-run with `verify_published_tag` if it failed), and `install.sh` on a clean machine reporting `go-dist 0.1.0` from `go-dist version`.
 - Remove `release-as` from the Release Please config after the first release.

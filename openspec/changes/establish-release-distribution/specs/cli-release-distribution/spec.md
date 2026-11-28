@@ -24,6 +24,10 @@ A release SHALL be published only from a merged, reviewed release pull request, 
 - **WHEN** publication is requested and there is not exactly one merged, pending release pull request
 - **THEN** the release is not built or published
 
+#### Scenario: Release source not reviewed
+- **WHEN** the merged release pull request lacks an approving review from a user with write access other than its author, or a recovery commit includes changes that were not merged through such a pull request
+- **THEN** the release is not built or published
+
 #### Scenario: Tag matches tested commit
 - **WHEN** a release is published
 - **THEN** its tag resolves to the commit that was built, tested, and signed, and an existing tag at a different commit stops the release
@@ -32,8 +36,16 @@ A release SHALL be published only from a merged, reviewed release pull request, 
 - **WHEN** any native verification of a release archive fails
 - **THEN** the release remains unpublished
 
+#### Scenario: Unprotected publication environment
+- **WHEN** the publication environment lacks required reviewers, allows administrator bypass, or is not restricted to `master`
+- **THEN** the release is not published
+
+#### Scenario: Failure after publication
+- **WHEN** verification or cleanup fails after a release is published
+- **THEN** the published assets are left unchanged and verification can be re-run without rebuilding or republishing
+
 ### Requirement: Verified installation
-The installer SHALL download a stable release, verify its checksum and Cosign certificate identity, and only then replace the installed executable.
+The installer SHALL download a stable release, verify the manifest's signature and signed version against the requested tag, verify the target archive's checksum and signature, and only then replace the installed executable.
 
 #### Scenario: Verified install or upgrade
 - **WHEN** a user runs the installer and verification succeeds
@@ -41,6 +53,10 @@ The installer SHALL download a stable release, verify its checksum and Cosign ce
 
 #### Scenario: Verification failure
 - **WHEN** the checksum does not match or the certificate identity or signature is invalid
+- **THEN** the installer exits with an error and leaves any existing executable unchanged
+
+#### Scenario: Release mismatch
+- **WHEN** a validly signed archive and manifest belong to a different release than the requested tag
 - **THEN** the installer exits with an error and leaves any existing executable unchanged
 
 #### Scenario: Unsupported platform
