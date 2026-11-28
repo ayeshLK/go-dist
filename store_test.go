@@ -50,11 +50,14 @@ func TestStoreListAndUse(t *testing.T) {
 	if got := s.active(); got != "1.22.1" {
 		t.Fatalf("active = %q", got)
 	}
-	if got, err := os.Readlink(filepath.Join(s.bin, "go")); err != nil || got != filepath.Join(s.versions, "1.22.1", "bin", "go") {
+	if got, err := os.Readlink(filepath.Join(s.bin, "go")); err != nil || got != "../active/bin/go" {
 		t.Fatalf("go link = %q, %v", got, err)
 	}
-	if got, err := os.Readlink(filepath.Join(s.bin, "go1.22.1")); err != nil || got != filepath.Join(s.versions, "1.22.1", "bin", "go") {
+	if got, err := os.Readlink(filepath.Join(s.bin, "go1.22.1")); err != nil || got != "../versions/1.22.1/bin/go" {
 		t.Fatalf("version link = %q, %v", got, err)
+	}
+	if got, err := os.Readlink(s.activePath()); err != nil || got != "versions/1.22.1" {
+		t.Fatalf("active link = %q, %v", got, err)
 	}
 	if err = s.use("1.23.0"); err != nil {
 		t.Fatal(err)

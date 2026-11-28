@@ -95,7 +95,15 @@ go-dist use 1.23.4
 go-dist list
 ```
 
-Installing or selecting a version creates a stable `bin/go` link and a `bin/go1.23.4` versioned command. Add the manager's `bin` directory to your shell `PATH` when prompted. For example, using the printed path:
+Installing or selecting a version sets up three kinds of links under the config directory, all relative to the directory that holds them:
+
+```text
+active        -> versions/1.23.4              the default; a switch replaces only this link
+bin/go        -> ../active/bin/go             follows the default; written once, never changes on a switch
+bin/go1.23.4  -> ../versions/1.23.4/bin/go    one per version; deliberately does not follow the default
+```
+
+Switching the default is therefore a single atomic step: `active` is replaced with one rename, so the default is always either the old version or the new one, never a mix, and a failed switch leaves the old default in place. The versioned command stays tied to its own version so a project's `toolchain` line always finds exactly that version. Because every link is relative, you can move the whole config directory and `go` keeps working. `list`, `version`, and installing a project's toolchain do not touch `bin/go`. Add the manager's `bin` directory to your shell `PATH` when prompted. For example, using the printed path:
 
 ```sh
 export PATH="$HOME/.config/go-dist/bin:$PATH"

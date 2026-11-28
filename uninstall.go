@@ -113,18 +113,35 @@ func (s *store) uninstall(version string) (uninstallResult, error) {
 		}
 		if fallback, ok := nextDefault(remaining); ok {
 			if err := s.use(fallback); err != nil {
-				return res, fmt.Errorf("could not make Go %s the default, so Go %s was not removed; the default may be partly changed: %w; run 'go-dist uninstall %s' or 'go-dist use %s' again to repair it", fallback, v, err, v, fallback)
+				var linkErr *goLinkError
+				if errors.As(err, &linkErr) {
+					return res, fmt.Errorf("Go %s was not removed: %w", v, err)
+				}
+				return res, fmt.Errorf("could not make Go %s the default, so Go %s was not removed: %w; the default is unchanged; run 'go-dist uninstall %s' to retry", fallback, v, err, v)
 			}
 			res.NewDefault = fallback
 		}
-		// With no fallback the links below clear the default.
+		if res.NewDefault == "" {
+			// No fallback: the machine returns to having no default. bin/go now
+			// goes through active rather than pointing into the version, so it is
+			// removed by name or it would dangle.
+			for _, link := range []string{s.activePath(), filepath.Join(s.bin, "go")} {
+				if err := os.Remove(link); err != nil && !os.IsNotExist(err) {
+					return res, err
+				}
+			}
+		}
 	} else if pointsInto(filepath.Join(s.bin, "go"), dir) {
 		// An inconsistent state: bin/go points at this version while the default
 		// is another installed version. Re-point bin/go before removing the stray
 		// link, or the default would be left with no go command.
 		if active := s.active(); active != "" && active != v && s.isInstalled(active) {
 			if err := s.use(active); err != nil {
-				return res, fmt.Errorf("could not repair the default, so Go %s was not removed; the default may be partly changed: %w; run 'go-dist use %s' to repair it", v, err, active)
+				var linkErr *goLinkError
+				if errors.As(err, &linkErr) {
+					return res, fmt.Errorf("Go %s was not removed: %w", v, err)
+				}
+				return res, fmt.Errorf("could not repair the default, so Go %s was not removed: %w; the default is unchanged; run 'go-dist use %s' to retry", v, err, active)
 			}
 			res.Repaired = true
 		}
