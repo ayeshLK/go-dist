@@ -7,67 +7,106 @@ on:
 permissions:
   contents: read
 
+env:
+  GO_VERSION: '1.26.11'
+
 jobs:
-  test:
-    name: Test (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
+  check:
+    name: Check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: false
+      - name: Run checks
+        run: make check
+
+  race:
+    name: Race
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: false
+      - name: Run race tests
+        run: go test -race -mod=readonly ./...
+
+  min-go:
+    name: Minimum Go (1.23)
+    runs-on: ubuntu-latest
+    env:
+      GOTOOLCHAIN: local
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.23'
+          check-latest: true
+          cache: false
+      - name: Verify Go version
+        run: |
+          go version
+          [[ "$(go env GOVERSION)" == go1.23.* ]]
+        shell: bash
+      - name: Test
+        run: go test -mod=readonly ./...
+      - name: Build CLI
+        run: go build -mod=readonly -o "$RUNNER_TEMP/go-dist" .
+
+  smoke:
+    name: Smoke (${{ matrix.name }})
+    runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
-
+        include:
+          - { name: linux-amd64, runner: ubuntu-latest, arch: amd64 }
+          - { name: linux-arm64, runner: ubuntu-24.04-arm, arch: arm64 }
+          - { name: macos-amd64, runner: macos-15-intel, arch: amd64 }
+          - { name: macos-arm64, runner: macos-latest, arch: arm64 }
     steps:
       - name: Check out source
-        uses: actions/checkout@v4
-
-      - name: Set up Go
-        uses: actions/setup-go@v5
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          go-version: '1.26.2'
+          persist-credentials: false
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
           cache: false
+      - name: Run smoke test
+        env:
+          EXPECT_ARCH: ${{ matrix.arch }}
+        run: scripts/smoke.sh
 
-      - name: Run unit tests
-        run: go test ./...
-
-      - name: Build CLI
-        run: go build -o "$RUNNER_TEMP/go-dist" .
-
-      - name: Install two Go releases
-        run: |
-          "$RUNNER_TEMP/go-dist" install 1.25.0
-          "$RUNNER_TEMP/go-dist" install 1.26.2
-
-      - name: Select the default and expose managed commands
-        run: |
-          "$RUNNER_TEMP/go-dist" use 1.26.2
-          "$RUNNER_TEMP/go-dist" use 1.25.0
-          "$RUNNER_TEMP/go-dist" list
-
-      - name: Add manager commands to PATH
-        shell: bash
-        run: |
-          if [[ "$RUNNER_OS" == "macOS" ]]; then
-            echo "$HOME/Library/Application Support/go-dist/bin" >> "$GITHUB_PATH"
-          else
-            echo "$HOME/.config/go-dist/bin" >> "$GITHUB_PATH"
-          fi
-
-      - name: Verify default and project toolchain selection
-        shell: bash
-        run: |
-          default_output="$(go version)"
-          echo "$default_output"
-          [[ "$default_output" == *"go1.25.0"* ]]
-
-          mkdir toolchain-check
-          cd toolchain-check
-          cat > go.mod <<'EOF'
-          module example.com/toolchain-check
-
-          go 1.25.0
-          toolchain go1.26.2
-          EOF
-
-          project_output="$(go version)"
-          echo "$project_output"
-          [[ "$project_output" == *"go1.26.2"* ]]
+  govulncheck:
+    name: Vulnerability scan
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: false
+      - name: Run govulncheck
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...

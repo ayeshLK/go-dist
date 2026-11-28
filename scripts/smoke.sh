@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+# Live smoke test: installs two official Go releases with go-dist in an
+# isolated environment and verifies default and project toolchain selection.
+# Requires network access to go.dev. Optional: EXPECT_ARCH=amd64|arm64.
+set -euo pipefail
+
+DEFAULT_VERSION=1.25.0
+PROJECT_VERSION=1.26.2
+
+repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+case "$(uname -m)" in
+  x86_64|amd64) arch=amd64 ;;
+  aarch64|arm64) arch=arm64 ;;
+  *) echo "unsupported architecture $(uname -m)" >&2; exit 1 ;;
+esac
+echo "Runner architecture: $arch"
+if [[ -n "${EXPECT_ARCH:-}" && "$EXPECT_ARCH" != "$arch" ]]; then
+  echo "expected architecture $EXPECT_ARCH but running on $arch" >&2
+  exit 1
+fi
+
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+
+# Build before touching PATH.
+bin="$work/go-dist"
+(cd "$repo" && go build -mod=readonly -o "$bin" .)
+
+# Isolated environment, outside the checkout.
+export HOME="$work/home"
+mkdir -p "$HOME"
+export GOENV=off GOWORK=off
+if [[ "$(uname -s)" == "Darwin" ]]; then
+  managed_bin="$HOME/Library/Application Support/go-dist/bin"
+else
+  export XDG_CONFIG_HOME="$work/config"
+  managed_bin="$XDG_CONFIG_HOME/go-dist/bin"
+fi
+cd "$work"
+
+"$bin" install "$DEFAULT_VERSION"
+"$bin" install "$PROJECT_VERSION"
+"$bin" use "$PROJECT_VERSION"
+"$bin" use "$DEFAULT_VERSION"
+
+list_output="$("$bin" list)"
+echo "$list_output"
+grep -qx "  go$PROJECT_VERSION" <<<"$list_output"
+grep -qx "\* go$DEFAULT_VERSION" <<<"$list_output"
+
+export PATH="$managed_bin:$PATH"
+[[ "$(command -v go)" == "$managed_bin/go" ]]
+[[ "$(command -v "go$PROJECT_VERSION")" == "$managed_bin/go$PROJECT_VERSION" ]]
+
+# Scope GOTOOLCHAIN=path to the assertions so downloads cannot mask failures.
+default_output="$(GOTOOLCHAIN=path go version)"
+echo "$default_output"
+[[ "$default_output" == *"go$DEFAULT_VERSION "* ]]
+
+mkdir project
+cat > project/go.mod <<MOD
+module example.com/toolchain-check
+
+go $DEFAULT_VERSION
+toolchain go$PROJECT_VERSION
+MOD
+
+project_output="$(cd project && GOTOOLCHAIN=path go version)"
+echo "$project_output"
+[[ "$project_output" == *"go$PROJECT_VERSION "* ]]
+
+# Negative check: without the managed versioned command, selection must fail.
+rm "$managed_bin/go$PROJECT_VERSION"
+# Restrict PATH to the managed directory so a caller's own go$PROJECT_VERSION cannot be selected.
+if (cd project && PATH="$managed_bin" GOTOOLCHAIN=path "$managed_bin/go" version >/dev/null 2>&1); then
+  echo "project selection succeeded without the managed go$PROJECT_VERSION command" >&2
+  exit 1
+fi
+
+echo "Smoke test passed"
