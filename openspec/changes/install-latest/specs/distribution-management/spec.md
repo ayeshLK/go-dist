@@ -3,7 +3,7 @@
 ## ADDED Requirements
 
 ### Requirement: Install the latest stable release
-The CLI SHALL accept `latest` as the version for `install`, resolve it to the newest stable official Go release available for the current platform, announce the resolved version before downloading it, and then install it as it would an explicitly named version.
+The CLI SHALL accept the exact, case-sensitive keyword `latest` as the version for `install`, resolve it to the newest stable official Go release available for the current platform, announce the resolved version before downloading it, and then install it as it would an explicitly named version.
 
 #### Scenario: Resolve the newest stable release
 - **WHEN** a user runs `go-dist install latest`
@@ -15,9 +15,14 @@ The CLI SHALL accept `latest` as the version for `install`, resolve it to the ne
 - **THEN** the CLI resolves to the newest stable release, not the prerelease
 
 #### Scenario: Newest is chosen by version, not list order
-- **GIVEN** the release list is not ordered newest first
+- **GIVEN** the release list is not ordered newest first, or lists a lower version that sorts higher as text (such as 1.9.2 and 1.27.4)
 - **WHEN** a user runs `go-dist install latest`
-- **THEN** the CLI still resolves to the highest stable version
+- **THEN** the CLI resolves to the highest stable version by numeric comparison
+
+#### Scenario: Newest stable release lacks a platform archive
+- **GIVEN** the newest stable release has no archive for the current platform but an older stable release does
+- **WHEN** a user runs `go-dist install latest`
+- **THEN** the CLI resolves to the newest stable release that has an archive for the platform
 
 #### Scenario: Latest is already installed
 - **GIVEN** the newest stable release is already installed
@@ -33,6 +38,10 @@ The CLI SHALL accept `latest` as the version for `install`, resolve it to the ne
 - **GIVEN** the official release list cannot be retrieved
 - **WHEN** a user runs `go-dist install latest`
 - **THEN** the CLI reports the error, installs nothing, and leaves the active default unchanged
+
+#### Scenario: Keyword is case-sensitive
+- **WHEN** a user runs `go-dist install Latest`
+- **THEN** the CLI treats it as an ordinary version, reports that it is unavailable, and leaves the active default unchanged
 
 #### Scenario: Latest is not a selectable version
 - **WHEN** a user runs `go-dist use latest`
