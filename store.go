@@ -74,6 +74,81 @@ func (s *store) active() string {
 	}
 	return filepath.Base(target)
 }
+
+// Link layout. Every link is relative to the directory holding it, so the whole
+// config directory can be moved:
+//
+//	active  -> versions/X               the only link a switch replaces
+//	bin/go  -> ../active/bin/go         written once; follows the default
+//	bin/goX -> ../versions/X/bin/go     per version; deliberately does not follow it
+const goChainTarget = "../active/bin/go"
+
+func activeTargetFor(v string) string  { return filepath.Join("versions", v) }
+func commandTargetFor(v string) string { return filepath.Join("..", "versions", v, "bin", "go") }
+
+// versionOfLink returns the name of the version directory that the symlink
+// points into, or "" if it does not point into versions/. It resolves relative
+// targets against the directory holding the link.
+func (s *store) versionOfLink(link string) string {
+	target, err := os.Readlink(link)
+	if err != nil {
+		return ""
+	}
+	if !filepath.IsAbs(target) {
+		target = filepath.Join(filepath.Dir(link), target)
+	}
+	rel, err := filepath.Rel(s.versions, filepath.Clean(target))
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
+		return ""
+	}
+	return strings.Split(rel, string(os.PathSeparator))[0]
+}
+
+// goLinkPlan says when bin/go is brought to the new layout relative to the
+// swap of active, so that a failure never breaks or changes what go runs.
+type goLinkPlan int
+
+const (
+	goLinkCurrent      goLinkPlan = iota // already the new link
+	goLinkRewriteFirst                   // safe to rewrite before the swap
+	goLinkRewriteAfter                   // rewrite only after the swap succeeded
+)
+
+// planGoLink decides how to bring bin/go to the new layout. Missing is created
+// first, since go was already unavailable. An earlier-layout link straight at a
+// version is rewritten first only if active resolves to that same version, so
+// the rewrite is invisible. Otherwise (the two disagree, or active is missing or
+// dangling) rewriting first would change what go runs or break it, so the swap
+// goes first.
+func (s *store) planGoLink() goLinkPlan {
+	link := filepath.Join(s.bin, "go")
+	if target, err := os.Readlink(link); err == nil && target == goChainTarget {
+		return goLinkCurrent
+	}
+	if _, err := os.Lstat(link); os.IsNotExist(err) {
+		return goLinkRewriteFirst
+	}
+	if old := s.versionOfLink(link); old != "" && old == s.versionOfLink(s.activePath()) && s.isInstalled(old) {
+		return goLinkRewriteFirst
+	}
+	return goLinkRewriteAfter
+}
+
+// goLinkError reports that active was switched but bin/go, still in an earlier
+// layout, could not then be updated.
+type goLinkError struct {
+	version string
+	err     error
+}
+
+func (e *goLinkError) Error() string {
+	return fmt.Sprintf("Go %s is now the default, but its go command could not be updated: %v; run 'go-dist use %s' to retry", e.version, e.err, e.version)
+}
+func (e *goLinkError) Unwrap() error { return e.err }
+
+// use makes an installed version the machine-wide default. It prepares the
+// version's go<version> command and bin/go, then switches by replacing active
+// with a single rename, so the default is always the old version or the new one.
 func (s *store) use(version string) error {
 	v, err := cleanVersion(version)
 	if err != nil {
@@ -86,18 +161,27 @@ func (s *store) use(version string) error {
 	if err := os.MkdirAll(s.bin, 0755); err != nil {
 		return err
 	}
-	if err := replaceSymlink(target, s.activePath()); err != nil {
+	if _, err := s.ensureVersionedCommand(v); err != nil {
 		return err
 	}
-	if err := replaceSymlink(filepath.Join(target, "bin", "go"), filepath.Join(s.bin, "go")); err != nil {
+	goLink := filepath.Join(s.bin, "go")
+	plan := s.planGoLink()
+	if plan == goLinkRewriteFirst {
+		if err := replaceSymlink(goChainTarget, goLink); err != nil {
+			return err
+		}
+	}
+	if err := replaceSymlink(activeTargetFor(v), s.activePath()); err != nil {
 		return err
 	}
-	versioned := filepath.Join(s.bin, "go"+v)
-	if err := replaceSymlink(filepath.Join(target, "bin", "go"), versioned); err != nil {
-		return err
+	if plan == goLinkRewriteAfter {
+		if err := replaceSymlink(goChainTarget, goLink); err != nil {
+			return &goLinkError{version: v, err: err}
+		}
 	}
 	return nil
 }
+
 func replaceSymlink(target, link string) error {
 	tmp := link + fmt.Sprintf(".tmp-%d", os.Getpid())
 	_ = os.Remove(tmp)
@@ -319,27 +403,43 @@ func (s *store) install(version string) (installResult, error) {
 	previous := s.installedDefault()
 	if err = s.use(v); err != nil {
 		// The verified download stays installed; use is idempotent, so retrying repairs any mixed state.
-		return installResult{}, fmt.Errorf("Go %s was installed but setting it as the default failed, and the default may be partly changed: %w; run 'go-dist use %s' to retry", v, err, v)
+		// The verified download stays installed. A failed activation leaves the
+		// default as it was, unless only the final go-command rewrite failed after
+		// the switch, which the error then says.
+		var linkErr *goLinkError
+		if errors.As(err, &linkErr) {
+			return installResult{}, fmt.Errorf("Go %s was installed: %w", v, err)
+		}
+		return installResult{}, fmt.Errorf("Go %s was installed but could not be set as the default: %w; the default is unchanged; run 'go-dist use %s' to retry", v, err, v)
 	}
 	return installResult{Version: v, Previous: previous}, nil
 }
 
-// ensureVersionedCommand makes bin/go<v> point at the installed toolchain,
-// recreating it if it is missing or stale, and reports whether it changed it.
-// It never touches the default.
+// ensureVersionedCommand makes bin/go<v> the relative link to the installed
+// toolchain, recreating it if it is missing or stale, and reports whether it
+// had to fix a link that did not already resolve to the right file. An absolute
+// link from an earlier layout that already resolves correctly is rewritten to
+// the relative form without being reported. It never touches the default.
 func (s *store) ensureVersionedCommand(v string) (bool, error) {
-	target := filepath.Join(s.versions, v, "bin", "go")
 	link := filepath.Join(s.bin, "go"+v)
-	if current, err := os.Readlink(link); err == nil && current == target {
+	want := commandTargetFor(v)
+	if current, err := os.Readlink(link); err == nil && current == want {
 		return false, nil
+	}
+	file := filepath.Join(s.versions, v, "bin", "go")
+	fixed := true
+	if a, errA := filepath.EvalSymlinks(link); errA == nil {
+		if b, errB := filepath.EvalSymlinks(file); errB == nil && a == b {
+			fixed = false
+		}
 	}
 	if err := os.MkdirAll(s.bin, 0755); err != nil {
 		return false, err
 	}
-	if err := replaceSymlink(target, link); err != nil {
+	if err := replaceSymlink(want, link); err != nil {
 		return false, err
 	}
-	return true, nil
+	return fixed, nil
 }
 
 // provisionResult describes what provisioning a version did.

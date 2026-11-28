@@ -206,7 +206,7 @@ func TestInstallActivationFailureKeepsVersionAndExplains(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected an activation error")
 	}
-	for _, want := range []string{"was installed", "partly changed", "go-dist use 1.88.7"} {
+	for _, want := range []string{"was installed but could not be set as the default", "the default is unchanged", "go-dist use 1.88.7"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Fatalf("error %q does not contain %q", err, want)
 		}

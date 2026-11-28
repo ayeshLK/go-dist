@@ -326,7 +326,7 @@ func TestUninstallRemovesNothingWhenTheFallbackCannotBeActivated(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected an activation error")
 	}
-	for _, want := range []string{"could not make Go 1.25.0 the default", "Go 1.26.2 was not removed", "partly changed", "go-dist uninstall 1.26.2", "go-dist use 1.25.0"} {
+	for _, want := range []string{"could not make Go 1.25.0 the default", "Go 1.26.2 was not removed", "the default is unchanged", "go-dist uninstall 1.26.2"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error %q lacks %q", err, want)
 		}
@@ -352,9 +352,13 @@ func TestUninstallRepairsADefaultWhoseGoCommandPointedAtTheRemovedVersion(t *tes
 	if s.active() != "1.26.2" {
 		t.Fatalf("active = %q", s.active())
 	}
-	// The default works: bin/go exists and runs the default version.
+	// The default works: bin/go exists and runs the default version, and it is now
+	// exactly the new-layout link rather than the earlier layout's direct link.
 	if b, err := os.ReadFile(filepath.Join(s.bin, "go")); err != nil || string(b) != "stub 1.26.2" {
 		t.Fatalf("bin/go = %q, %v: the default must have a working go command", b, err)
+	}
+	if got, err := os.Readlink(filepath.Join(s.bin, "go")); err != nil || got != "../active/bin/go" {
+		t.Fatalf("bin/go -> %q, %v: the repair must leave the new-layout link", got, err)
 	}
 	if exists(filepath.Join(s.bin, "go1.25.0")) || !exists(filepath.Join(s.bin, "go1.26.2")) {
 		t.Fatal("versioned commands are wrong")
@@ -479,7 +483,7 @@ func TestUninstallCommandActivationFailurePrintsNothingAndErrors(t *testing.T) {
 	}
 	writeFile(t, s.bin, "not a directory")
 	out, errOut, err := runUninstall(t, s, "1.26.2")
-	if err == nil || !strings.Contains(err.Error(), "partly changed") || out != "" || errOut != "" {
+	if err == nil || !strings.Contains(err.Error(), "the default is unchanged") || strings.Contains(err.Error(), "partly") || out != "" || errOut != "" {
 		t.Fatalf("out = %q, stderr = %q, err = %v", out, errOut, err)
 	}
 	if !s.isInstalled("1.26.2") {

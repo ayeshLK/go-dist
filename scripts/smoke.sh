@@ -136,10 +136,30 @@ printf 'module example.com/satisfied\n\ngo %s\n' "$DEFAULT_VERSION" > satisfied/
 satisfied_output="$(cd satisfied && "$bin" install)"
 grep -q "^Nothing to install: " <<<"$satisfied_output"
 
-# use switches between installed versions.
+# The link layout: every link is relative to the directory holding it, bin/go
+# goes through active and is written once, and bin/go<version> deliberately does
+# not follow the default.
+config_root="$(dirname "$managed_bin")"
+inode() { stat -c %i "$1" 2>/dev/null || stat -f %i "$1"; }   # the link itself, not its target
+[[ "$(readlink "$managed_bin/go")" == "../active/bin/go" ]]
+[[ "$(readlink "$config_root/active")" == "versions/$DEFAULT_VERSION" ]]
+[[ "$(readlink "$managed_bin/go$PROJECT_VERSION")" == "../versions/$PROJECT_VERSION/bin/go" ]]
+
+# use switches between installed versions with one atomic swap of active:
+# bin/go is the same link before and after, and go runs the new version through it.
+go_link_before="$(inode "$managed_bin/go")"
 "$bin" use "$PROJECT_VERSION"
 grep -qx "\* go$PROJECT_VERSION" <<<"$("$bin" list --offline)"
+[[ "$(inode "$managed_bin/go")" == "$go_link_before" ]]
+[[ "$(readlink "$managed_bin/go")" == "../active/bin/go" ]]
+[[ "$(readlink "$config_root/active")" == "versions/$PROJECT_VERSION" ]]
+switched_go="$(GOTOOLCHAIN=path go version)"
+echo "$switched_go"
+[[ "$switched_go" == *"go$PROJECT_VERSION "* ]]
 "$bin" use "$DEFAULT_VERSION"
+[[ "$(inode "$managed_bin/go")" == "$go_link_before" ]]
+back_go="$(GOTOOLCHAIN=path go version)"
+[[ "$back_go" == *"go$DEFAULT_VERSION "* ]]
 
 # Re-installing by name warns on stderr, succeeds, and leaves the default unchanged.
 reinstall_stdout="$("$bin" install "$PROJECT_VERSION" 2>"$work/reinstall.err")"
@@ -230,7 +250,6 @@ echo "$out"
 grep -qx "Removed Go $DEFAULT_VERSION" <<<"$out"
 grep -qx "No managed Go distributions remain; no default is set" <<<"$out"
 grep -qx "  No managed Go distributions are installed." <<<"$("$bin" list --offline)"
-config_root="$(dirname "$managed_bin")"
 for leftover in "$managed_bin/go" "$managed_bin/go$DEFAULT_VERSION" "$config_root/active" "$config_root/versions/$DEFAULT_VERSION"; do
   if [[ -e "$leftover" || -L "$leftover" ]]; then echo "still present after uninstall: $leftover" >&2; exit 1; fi
 done
