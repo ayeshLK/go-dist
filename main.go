@@ -84,6 +84,16 @@ func run(args []string, out, errOut io.Writer, pathEnv string) error {
 			return err
 		}
 		return listCommand(store, offline, out, errOut)
+	case "uninstall":
+		// A flag-looking argument is a usage error, not a version name.
+		if len(args) != 2 || strings.HasPrefix(args[1], "-") {
+			return errors.New("usage: go-dist uninstall <version>")
+		}
+		store, err := newStore()
+		if err != nil {
+			return err
+		}
+		return uninstallCommand(store, args[1], out, errOut)
 	case "use":
 		if len(args) != 2 {
 			return errors.New("usage: go-dist use <version>")
@@ -177,6 +187,40 @@ func listCommand(store *store, offline bool, out, errOut io.Writer) error {
 	return err
 }
 
+// uninstallCommand removes an installed version. Removing the default switches
+// to the newest stable remaining version, or clears the default when none
+// remains. A version that is not installed is a warning, not an error, so
+// cleanup scripts converge on the state they ask for.
+func uninstallCommand(store *store, version string, out, errOut io.Writer) error {
+	res, err := store.uninstall(version)
+	if errors.Is(err, errNotInstalled) {
+		v, _ := cleanVersion(version)
+		fmt.Fprintf(errOut, "warning: Go %s is not installed; nothing to remove\n", v)
+		return nil
+	}
+	if res.Removed {
+		// Report what happened even if deleting the files then failed.
+		if res.Incomplete {
+			fmt.Fprintf(out, "Removed incomplete Go %s\n", res.Version)
+		} else {
+			fmt.Fprintf(out, "Removed Go %s\n", res.Version)
+		}
+		switch {
+		case res.WasDefault && res.NewDefault != "":
+			fmt.Fprintf(out, "Using Go %s as the machine-wide default (was %s)\n", res.NewDefault, res.Version)
+		case res.WasDefault:
+			if remaining, _ := store.installedNames(); len(remaining) == 0 {
+				fmt.Fprintln(out, "No managed Go distributions remain; no default is set")
+			} else {
+				fmt.Fprintln(out, "No default is set; run 'go-dist use <version>' to choose one")
+			}
+		case res.Repaired:
+			fmt.Fprintf(out, "Repaired the machine-wide default (Go %s) so its go command works\n", store.active())
+		}
+	}
+	return err
+}
+
 // projectEnv is the environment that affects Go's toolchain selection.
 type projectEnv struct{ gowork, gotoolchain string }
 
@@ -250,6 +294,9 @@ Commands:
                      project requires, without changing the default
   list [--offline]   List installed versions and the stable releases available
                      to install; --offline skips the network
+  uninstall <version>
+                     Remove an installed version; if it is the default, the newest
+                     stable remaining version becomes the default
   use <version>      Select the default for ordinary go commands
   version            Print the go-dist version
 

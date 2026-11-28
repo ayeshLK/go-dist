@@ -151,6 +151,39 @@ Running it again is safe. An installed toolchain is not downloaded again, and a 
 
 `go-dist install` still installs the toolchain for `local` or a bare name, but warns that Go will not select it. It reads only the `GOTOOLCHAIN` environment variable, not a value saved with `go env -w`.
 
+## Remove a version
+
+```sh
+go-dist uninstall 1.25.0
+```
+
+```text
+Removed Go 1.25.0
+```
+
+This removes the version and its `go1.25.0` command. It takes exactly one version and does not ask for confirmation, because you name the version and it can be installed again. Removing a version that is not installed prints a warning on stderr and succeeds, so it is safe in cleanup scripts.
+
+**If the version is the machine-wide default**, `go-dist` keeps `go` working. The newest **stable** version that is still installed becomes the default, selected exactly as `go-dist use` would, and the output says which:
+
+```text
+Removed Go 1.27.4
+Using Go 1.26.2 as the machine-wide default (was 1.27.4)
+```
+
+A prerelease becomes the default only when no stable version remains. If you remove your last version, no default is left and your machine is back to how it was before `go-dist` installed any Go; a `go` on your `PATH`, if you have one, is used again:
+
+```text
+Removed Go 1.26.2
+No managed Go distributions remain; no default is set
+```
+
+A few details:
+
+- The new default is switched on **before** the old version is deleted, so `go` is never left pointing at nothing, and if the switch fails nothing is removed.
+- The files are renamed to a hidden `.uninstall-*` directory before they are deleted, so an interrupted removal never leaves a half-deleted toolchain that looks installed. If deleting fails, the error names the leftover directory; it is safe to delete by hand.
+- A directory under `versions/` that has no toolchain in it is an incomplete installation; `uninstall` removes it and says so.
+- If a project's `go.mod` still needs the version you removed, Go downloads it into its own module cache, or fails under `GOTOOLCHAIN=path`, until you run `go-dist install` in the project.
+
 ## Version
 
 ```sh
