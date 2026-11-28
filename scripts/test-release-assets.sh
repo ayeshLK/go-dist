@@ -55,6 +55,13 @@ if bash "$repo/scripts/list-release-assets.sh" "$dist" >/dev/null 2>&1; then
   fail "listing with a missing certificate should fail"
 fi
 
+# Archives are reproducible where GNU tar is used (CI release builds run on Linux).
+if tar --version 2>/dev/null | grep -q 'GNU tar'; then
+  rm -rf "$work/dist2"
+  bash "$repo/scripts/build-release.sh" "v$version" "$work/dist2"
+  cmp -s "$dist/SHA256SUMS" "$work/dist2/SHA256SUMS" || fail "release archives are not reproducible"
+fi
+
 # Host-target binary reports the injected version.
 case "$(uname -s)" in Darwin) os=darwin ;; Linux) os=linux ;; *) fail "unsupported host" ;; esac
 case "$(uname -m)" in x86_64|amd64) arch=amd64 ;; aarch64|arm64) arch=arm64 ;; *) fail "unsupported host" ;; esac

@@ -67,7 +67,11 @@ GODIST_INSTALL_DIR="$dir" GODIST_RELEASE_DIR="$work/rel123" GODIST_VERSION=v1.2.
 [[ "$("$dir/go-dist" version)" == "go-dist 1.2.3" ]] || fail "installed binary version"
 [[ "$(grep -c verify-blob "$STUB_LOG")" -eq 2 ]] || fail "expected two verify-blob calls"
 grep -q 'SHA256SUMS' "$STUB_LOG" || fail "manifest signature was not verified"
-grep -qF -- '--certificate-identity-regexp ^https://github.com/ayeshLK/go-dist/.github/workflows/release.yml@refs/heads/master$ ' "$STUB_LOG" || fail "identity not pinned"
+identity='^https://github\.com/ayeshLK/go-dist/\.github/workflows/release\.yml@refs/heads/master$'
+grep -qF -- "--certificate-identity-regexp $identity " "$STUB_LOG" || fail "identity not pinned"
+# The same identity must appear everywhere users or CI rely on it.
+grep -qF "$identity" "$repo/.github/workflows/release.yml" || fail "release workflow identity drifted"
+grep -qF "$identity" "$repo/README.md" || fail "README identity drifted"
 grep -q -- "--certificate-oidc-issuer https://token.actions.githubusercontent.com" "$STUB_LOG" || fail "issuer not pinned"
 [[ -z "$(find "$dir" -name '.go-dist.new.*')" ]] || fail "staged file left behind"
 
@@ -121,7 +125,7 @@ meta() { echo "$1" > "$work/meta.json"; }
 stable='{"tag_name": "v1.2.3", "draft": false, "prerelease": false}'
 meta "$stable"
 dir="$(new_install_dir meta-ok)"
-GODIST_INSTALL_DIR="$dir" GODIST_RELEASE_DIR="$work/rel123" \
+GODIST_INSTALL_DIR="$dir" GODIST_RELEASE_DIR="$work/rel123" GODIST_ALLOW_TEST_OVERRIDES=1 \
   GODIST_RELEASE_METADATA_URL="file://$work/meta.json" bash "$repo/scripts/install.sh" >/dev/null
 [[ "$("$dir/go-dist" version)" == "go-dist 1.2.3" ]] || fail "metadata-resolved install"
 for bad in \
@@ -131,8 +135,13 @@ for bad in \
   '{"tag_name": "latest", "draft": false, "prerelease": false}'; do
   meta "$bad"
   expect_failure "unstable metadata $bad" "$(new_install_dir "meta-bad-$RANDOM")" \
-    GODIST_RELEASE_DIR="$work/rel123" GODIST_RELEASE_METADATA_URL="file://$work/meta.json"
+    GODIST_RELEASE_DIR="$work/rel123" GODIST_ALLOW_TEST_OVERRIDES=1 GODIST_RELEASE_METADATA_URL="file://$work/meta.json"
 done
+
+# --- the metadata override is refused outside test mode
+meta "$stable"
+expect_failure "metadata override without test mode" "$(new_install_dir override)" \
+  GODIST_RELEASE_DIR="$work/rel123" GODIST_RELEASE_METADATA_URL="file://$work/meta.json"
 
 # --- uninstall removes only the executable
 dir="$work/uninstall"

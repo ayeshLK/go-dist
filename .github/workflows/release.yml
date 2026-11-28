@@ -26,7 +26,7 @@ concurrency:
 env:
   GO_VERSION: '1.26.11'
   COSIGN_VERSION: v2.4.3
-  COSIGN_IDENTITY: '^https://github.com/ayeshLK/go-dist/.github/workflows/release.yml@refs/heads/master$'
+  COSIGN_IDENTITY: '^https://github\.com/ayeshLK/go-dist/\.github/workflows/release\.yml@refs/heads/master$'
   COSIGN_ISSUER: 'https://token.actions.githubusercontent.com'
 
 jobs:
@@ -123,12 +123,16 @@ jobs:
 
           commit="$prepared_commit"
           if [[ -n "$RELEASE_COMMIT_INPUT" ]]; then
-            git cat-file -e "$RELEASE_COMMIT_INPUT^{commit}"
-            git merge-base --is-ancestor "$prepared_commit" "$RELEASE_COMMIT_INPUT" || {
+            # Resolve once to a full commit SHA so every later comparison and checkout agree.
+            recovery_commit="$(git rev-parse --verify "$RELEASE_COMMIT_INPUT^{commit}")" || {
+              echo "release_commit is not a commit in this repository: $RELEASE_COMMIT_INPUT" >&2
+              exit 1
+            }
+            git merge-base --is-ancestor "$prepared_commit" "$recovery_commit" || {
               echo "Recovery commit must descend from the merged release PR commit $prepared_commit" >&2
               exit 1
             }
-            git merge-base --is-ancestor "$RELEASE_COMMIT_INPUT" HEAD || {
+            git merge-base --is-ancestor "$recovery_commit" HEAD || {
               echo "Recovery commit must be reachable from master" >&2
               exit 1
             }
@@ -145,8 +149,8 @@ jobs:
                 if require_approval "$number"; then approved=true; break; fi
               done
               [[ "$approved" == true ]] || exit 1
-            done < <(git rev-list "$prepared_commit..$RELEASE_COMMIT_INPUT")
-            commit="$RELEASE_COMMIT_INPUT"
+            done < <(git rev-list "$prepared_commit..$recovery_commit")
+            commit="$recovery_commit"
             echo "Using reviewed-release recovery commit $commit after $prepared_commit"
           fi
           git cat-file -e "$commit^{commit}"
@@ -519,7 +523,7 @@ jobs:
           gh release download "$RELEASE_TAG" --dir published
           mapfile -t assets < <(bash scripts/list-release-assets.sh published)
           expected_assets="$(printf '%s\n' "${assets[@]}" | xargs -n1 basename | sort)"
-          actual_assets="$(find published -maxdepth 1 -type f -printf '%f\n' | sort)"
+          actual_assets="$(cd published && printf '%s\n' * | sort)"
           [[ "$actual_assets" == "$expected_assets" ]] || {
             echo 'published release asset set differs from the upload allowlist' >&2
             diff -u <(printf '%s\n' "$expected_assets") <(printf '%s\n' "$actual_assets") || true

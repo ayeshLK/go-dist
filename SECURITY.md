@@ -18,6 +18,8 @@ A release is built only from a merged, approved release pull request, tested, si
 
 This repository currently has a single maintainer, who both starts a release and approves its publication. GitHub's self-review prevention cannot be enabled in that setup, so the approval is a deliberate second step rather than a second person's review. Administrator bypass is also allowed on the `release` environment, so the sole maintainer could skip the approval step; it is a process control, not an enforced one. Adding a second maintainer should turn on self-review prevention, disable administrator bypass, and require a reviewed release pull request. Release signing and the `RELEASE_PLEASE_TOKEN` credential are the main assets to protect.
 
+Signing happens before the publication approval so the signed artifacts can be tested natively. A release run that is rejected can therefore leave validly signed artifacts in the Sigstore transparency log and as an expiring workflow artifact. They are not published releases; users and the installer only consider published, stable releases.
+
 ## Supported versions
 
 Only the latest published release receives security fixes. The `master` branch is the source for future releases, not a supported install. Fixes are delivered in a new signed release; install it over the existing executable and your managed Go distributions are preserved.

@@ -18,7 +18,7 @@ A package variable `cliVersion` defaults to `0.0.0-dev` and is set by release bu
 
 ### Two manual workflows, as in komposyn-lg
 
-`release-please.yml` (workflow_dispatch) runs Release Please with `release-type: go`, `skip-github-release: true`, and a manifest, opening a release PR that bumps `.release-please-manifest.json` and `CHANGELOG.md`. It authenticates with a required `RELEASE_PLEASE_TOKEN` (fine-grained, scoped to this repository with contents and pull requests write) and fails if the secret is missing. There is no fallback to the default workflow token: the repository disables PR creation by that token, and PRs it creates do not start CI, so the reviewed release PR would not be tested. `release.yml` (workflow_dispatch, with a readiness confirmation input and an optional recovery commit) does the rest. Manual triggers keep publishing a deliberate act. The first release uses `release-as` in the config because existing history is not conventional commits; it is removed after the first release.
+`release-please.yml` (workflow_dispatch) runs Release Please with `release-type: go`, `skip-github-release: true`, and a manifest, opening a release PR that bumps `.release-please-manifest.json` and `CHANGELOG.md`. It authenticates with a required `RELEASE_PLEASE_TOKEN` (fine-grained, scoped to this repository with contents and pull requests write) and fails if the secret is missing. There is no fallback to the default workflow token: the repository disables PR creation by that token, and PRs it creates do not start CI, so the reviewed release PR would not be tested. `release.yml` (workflow_dispatch, with a readiness confirmation input and an optional recovery commit) does the rest. Manual triggers keep publishing a deliberate act. The manifest starts at `0.0.0` and the first `feat:` commit makes Release Please propose `0.1.0` without any forced version; the maintainer confirms the proposed version in the release PR before merging. A sticky `release-as` is avoided because it would keep proposing the same version after the tag exists.
 
 ### Release pipeline
 
@@ -43,6 +43,10 @@ prepare --> build-release --> verify-installers (4 native) --\
 ### Publication fails closed
 
 The `release` environment is configured and verified before the first release, not assumed. A first `preflight` step in `publish` reads the environment through the API and fails if it has no required reviewers or if deployments are not restricted to `master`; if the token cannot read the environment, the release stops. Policy: the maintainer dispatches the workflow, and the environment's required reviewer approves publication. While the repository has a single maintainer, one person holds both roles, so self-review prevention cannot be enabled; the approval then confirms a deliberate second step rather than a second person. Adding a second maintainer should turn on self-review prevention and the PR approval rule above. Administrator bypass stays allowed by maintainer decision: the sole maintainer is an administrator, so the environment approval can be bypassed and is a process control rather than an enforced one. The policy job therefore does not require bypass to be disabled. Both limits are stated in `SECURITY.md`; disabling bypass is the first hardening step once a second maintainer exists.
+
+### Approval gates publication, not signing
+
+`build-release` signs before the `release` environment approval so that native verification can test the signed artifacts, and approval then covers exactly what was tested. A run that is never approved therefore still leaves validly signed artifacts: a Rekor transparency-log entry and a workflow artifact that expires with its retention period. They are not a release. Installers resolve only published, non-draft, stable releases, and nothing is uploaded to a release until approval. The log entry cannot be avoided with keyless signing and is stated in `SECURITY.md`.
 
 ### Recovery after publication
 

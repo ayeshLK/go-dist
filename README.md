@@ -19,7 +19,7 @@ It installs `go-dist` into `~/.local/bin` (override with `GODIST_INSTALL_DIR`). 
 To verify a downloaded release by hand, download the archive for your platform, `SHA256SUMS`, and the `.sig` and `.pem` files for both, then run:
 
 ```sh
-identity='^https://github.com/ayeshLK/go-dist/.github/workflows/release.yml@refs/heads/master$'
+identity='^https://github\.com/ayeshLK/go-dist/\.github/workflows/release\.yml@refs/heads/master$'
 issuer='https://token.actions.githubusercontent.com'
 cosign verify-blob --signature SHA256SUMS.sig --certificate SHA256SUMS.pem \
   --certificate-identity-regexp "$identity" --certificate-oidc-issuer "$issuer" SHA256SUMS

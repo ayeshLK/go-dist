@@ -23,7 +23,7 @@
 
 ## 4. Release automation
 
-- [x] 4.1 Add `release-please-config.json`, `.release-please-manifest.json`, and `.github/workflows/release-please.yml` (workflow_dispatch, SHA-pinned, minimal permissions, failing when `RELEASE_PLEASE_TOKEN` is missing), with `release-as` for the first release. Verify `actionlint` passes and the config validates against the Release Please schema.
+- [x] 4.1 Add `release-please-config.json`, `.release-please-manifest.json`, and `.github/workflows/release-please.yml` (workflow_dispatch, SHA-pinned, minimal permissions, failing when `RELEASE_PLEASE_TOKEN` is missing). Verify `actionlint` passes and the config validates against the Release Please schema.
 - [x] 4.2 Add `.github/workflows/release.yml` with the prepare (approval evidence, recovery-commit ancestry, `make check`, race), build-release, verify-installers (four native targets, runner-architecture assertion, isolated environment, binary installed from the signed archive), verify-signed-artifacts, publish (with the environment preflight), and post-publish jobs described in the design, plus the `verify_published_tag` re-run path, with every action pinned to a full commit SHA and only the signing job granted `id-token: write`. Verify `actionlint` passes and each gate fails for its negative case when reasoned through against the workflow.
 - [ ] 4.3 Maintainer setup: create the `release` environment with a required reviewer and deployments restricted to `master` (administrator bypass stays allowed, a maintainer decision recorded in the design); add the required, repository-scoped `RELEASE_PLEASE_TOKEN` secret; and consider a `master` rule requiring PR review. Verify with `gh api repos/ayeshLK/go-dist/environments/release` and by running the preflight.
 
@@ -35,4 +35,4 @@
 
 - After the PR merges, run Prepare release, review and merge the release PR, then run Publish release and approve the `release` environment.
 - Verify the first release: the asset set, `cosign verify-blob` for each asset with the pinned identity, the `post-publish` result (re-run with `verify_published_tag` if it failed), and `install.sh` on a clean machine reporting `go-dist 0.1.0` from `go-dist version`.
-- Remove `release-as` from the Release Please config after the first release.
+- Confirm the release PR proposes 0.1.0 before merging it.

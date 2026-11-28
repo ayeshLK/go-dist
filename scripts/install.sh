@@ -11,6 +11,10 @@
 #   GODIST_RELEASE_DIR   use a local, already-downloaded release directory
 #   GODIST_REPO          GitHub repository (default: ayeshLK/go-dist)
 #   GODIST_COSIGN_BIN    cosign executable (default: cosign)
+#
+# GODIST_RELEASE_METADATA_URL (tests only) is honored only together with
+# GODIST_ALLOW_TEST_OVERRIDES=1; production runs resolve "latest" from the
+# GitHub API over HTTPS.
 set -euo pipefail
 
 repo="${GODIST_REPO:-ayeshLK/go-dist}"
@@ -18,11 +22,21 @@ version="${GODIST_VERSION:-}"
 install_dir="${GODIST_INSTALL_DIR:-${HOME}/.local/bin}"
 cosign_bin="${GODIST_COSIGN_BIN:-cosign}"
 release_dir="${GODIST_RELEASE_DIR:-}"
-cosign_identity='^https://github.com/ayeshLK/go-dist/.github/workflows/release.yml@refs/heads/master$'
+cosign_identity='^https://github\.com/ayeshLK/go-dist/\.github/workflows/release\.yml@refs/heads/master$'
 cosign_issuer='https://token.actions.githubusercontent.com'
 base_url="https://github.com/${repo}/releases"
 
 die() { echo "go-dist install: $*" >&2; exit 1; }
+
+metadata_override=""
+if [[ -n "${GODIST_RELEASE_METADATA_URL:-}" ]]; then
+  [[ "${GODIST_ALLOW_TEST_OVERRIDES:-}" == 1 ]] ||
+    die "GODIST_RELEASE_METADATA_URL is only honored with GODIST_ALLOW_TEST_OVERRIDES=1"
+  metadata_override="$GODIST_RELEASE_METADATA_URL"
+fi
+# Network downloads use HTTPS only; the test override may use file://.
+curl_opts=(-fsSL --proto '=https' --tlsv1.2)
+[[ -z "$metadata_override" ]] || curl_opts=(-fsSL)
 
 # Platform checks come first, before anything is downloaded.
 case "$(uname -s | tr '[:upper:]' '[:lower:]')" in
@@ -45,12 +59,12 @@ fi
 
 # Resolve the release tag. Only stable vMAJOR.MINOR.PATCH releases are accepted.
 if [[ -z "$version" ]]; then
-  if [[ -n "$release_dir" && -z "${GODIST_RELEASE_METADATA_URL:-}" ]]; then
+  if [[ -n "$release_dir" && -z "$metadata_override" ]]; then
     version="$(sed -n 's/^# version=//p' "$release_dir/SHA256SUMS" | head -1)"
     [[ -n "$version" ]] || die "local SHA256SUMS is missing # version metadata"
   else
-    metadata_url="${GODIST_RELEASE_METADATA_URL:-https://api.github.com/repos/${repo}/releases/latest}"
-    metadata="$(curl -fsSL -H 'Accept: application/vnd.github+json' "$metadata_url")" ||
+    metadata_url="${metadata_override:-https://api.github.com/repos/${repo}/releases/latest}"
+    metadata="$(curl "${curl_opts[@]}" -H 'Accept: application/vnd.github+json' "$metadata_url")" ||
       die "unable to resolve the latest release for $repo"
     grep -Eq '"draft"[[:space:]]*:[[:space:]]*false' <<<"$metadata" &&
       grep -Eq '"prerelease"[[:space:]]*:[[:space:]]*false' <<<"$metadata" ||
@@ -76,7 +90,7 @@ for f in "${files[@]}"; do
     [[ -f "$release_dir/$f" ]] || die "missing local release artifact: $release_dir/$f"
     cp "$release_dir/$f" "$tmp_dir/$f"
   else
-    curl -fsSL "${base_url}/download/${tag}/$f" -o "$tmp_dir/$f" || die "unable to download $f"
+    curl -fsSL --proto '=https' --tlsv1.2 "${base_url}/download/${tag}/$f" -o "$tmp_dir/$f" || die "unable to download $f"
   fi
 done
 

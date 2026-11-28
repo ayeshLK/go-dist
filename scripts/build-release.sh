@@ -32,6 +32,17 @@ else
 fi
 
 ldflags="-s -w -X main.cliVersion=${version}"
+stage_dir=""
+trap '[[ -z "$stage_dir" ]] || rm -rf "$stage_dir"' EXIT
+
+# Reproducible archives where GNU tar is available: fixed order, owner, and mtime,
+# and no timestamp in the gzip header.
+if tar --version 2>/dev/null | grep -q 'GNU tar'; then
+  make_archive() { tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -C "$1" -cf - go-dist LICENSE README.md | gzip -n > "$2"; }
+else
+  make_archive() { tar -C "$1" -czf "$2" go-dist LICENSE README.md; }
+fi
+
 for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do
   goos="${target%/*}"
   goarch="${target#*/}"
@@ -39,8 +50,9 @@ for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do
   CGO_ENABLED=0 GOOS="$goos" GOARCH="$goarch" \
     go build -mod=readonly -trimpath -ldflags "$ldflags" -o "$stage_dir/go-dist" .
   cp "$root_dir/LICENSE" "$root_dir/README.md" "$stage_dir/"
-  tar -C "$stage_dir" -czf "$output_dir/go-dist_${version}_${goos}_${goarch}.tar.gz" go-dist LICENSE README.md
+  make_archive "$stage_dir" "$output_dir/go-dist_${version}_${goos}_${goarch}.tar.gz"
   rm -rf "$stage_dir"
+  stage_dir=""
 done
 
 {
