@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# Builds release archives and SHA256SUMS for the four supported targets.
+# Usage: build-release.sh <version> <output-dir>   (output-dir must be empty)
+set -euo pipefail
+
+version="${1:?usage: build-release.sh <version> <output-dir>}"
+output_dir="${2:?usage: build-release.sh <version> <output-dir>}"
+version="${version#v}"
+[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+([.-][0-9A-Za-z]+)*)?$ ]] || {
+  echo "invalid release version: $version" >&2
+  exit 1
+}
+invocation_dir="$(pwd)"
+[[ "$output_dir" == /* ]] || output_dir="$invocation_dir/$output_dir"
+root_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+if [[ -z "$output_dir" || "$output_dir" == "/" || -L "$output_dir" ]]; then
+  echo "refusing unsafe release output directory: $output_dir" >&2
+  exit 1
+fi
+mkdir -p "$output_dir"
+if [[ -n "$(find "$output_dir" -mindepth 1 -maxdepth 1 -print -quit)" ]]; then
+  echo "release output directory must be empty: $output_dir" >&2
+  exit 1
+fi
+output_dir="$(cd "$output_dir" && pwd)"
+cd "$root_dir"
+
+if command -v sha256sum >/dev/null 2>&1; then
+  sha256() { sha256sum "$@"; }
+else
+  sha256() { shasum -a 256 "$@"; }
+fi
+
+ldflags="-s -w -X main.cliVersion=${version}"
+for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do
+  goos="${target%/*}"
+  goarch="${target#*/}"
+  stage_dir="$(mktemp -d)"
+  CGO_ENABLED=0 GOOS="$goos" GOARCH="$goarch" \
+    go build -mod=readonly -trimpath -ldflags "$ldflags" -o "$stage_dir/go-dist" .
+  cp "$root_dir/LICENSE" "$root_dir/README.md" "$stage_dir/"
+  tar -C "$stage_dir" -czf "$output_dir/go-dist_${version}_${goos}_${goarch}.tar.gz" go-dist LICENSE README.md
+  rm -rf "$stage_dir"
+done
+
+{
+  echo "# version=${version}"
+  (cd "$output_dir" && sha256 go-dist_*.tar.gz)
+} > "$output_dir/SHA256SUMS"

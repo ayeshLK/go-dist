@@ -13,6 +13,10 @@ import (
 	"strings"
 )
 
+// cliVersion is the go-dist release version. Release builds set it with
+// -ldflags "-X main.cliVersion=<version>"; other builds report 0.0.0-dev.
+var cliVersion = "0.0.0-dev"
+
 func main() {
 	if err := run(os.Args[1:], os.Stdout, os.Stderr, os.Getenv("PATH")); err != nil {
 		fmt.Fprintln(os.Stderr, "go-dist:", err)
@@ -24,6 +28,13 @@ func run(args []string, out, errOut io.Writer, pathEnv string) error {
 	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" || args[0] == "help" {
 		printHelp(out)
 		return nil
+	}
+	if args[0] == "version" {
+		if len(args) != 1 {
+			return errors.New("usage: go-dist version")
+		}
+		_, err := fmt.Fprintf(out, "go-dist %s\n", cliVersion)
+		return err
 	}
 	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
 		return fmt.Errorf("unsupported operating system %q (supported: linux, darwin)", runtime.GOOS)
@@ -84,6 +95,7 @@ Commands:
   install <version>  Download and install an official Go release
   list               List managed releases and mark the active default
   use <version>      Select the default for ordinary go commands
+  version            Print the go-dist version
 
 Distributions and activation state are stored in your user config directory
 (typically ~/.config/go-dist on Linux or ~/Library/Application Support/go-dist on macOS).
