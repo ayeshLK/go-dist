@@ -86,9 +86,11 @@ jobs:
         shell: bash
         run: |
           # An approved review on the PR's final head commit, from a user with
-          # write access who is not the PR's author.
+          # write access who is not the PR's author. A merge by a repository
+          # administrator also satisfies the gate (the sole-maintainer case),
+          # and is logged as a warning.
           require_approval() {
-            local number="$1" head author reviewer permission
+            local number="$1" head author reviewer permission merger
             head="$(gh pr view "$number" --repo "$GITHUB_REPOSITORY" --json headRefOid --jq .headRefOid)"
             author="$(gh pr view "$number" --repo "$GITHUB_REPOSITORY" --json author --jq .author.login)"
             while read -r reviewer; do
@@ -99,7 +101,15 @@ jobs:
               fi
             done < <(gh api "repos/$GITHUB_REPOSITORY/pulls/$number/reviews" --paginate \
               --jq ".[] | select(.state == \"APPROVED\" and .commit_id == \"$head\") | .user.login" | sort -u)
-            echo "Pull request #$number has no approval from a user with write access other than its author on its final head $head" >&2
+            merger="$(gh pr view "$number" --repo "$GITHUB_REPOSITORY" --json mergedBy --jq '.mergedBy.login // empty')"
+            if [[ -n "$merger" ]]; then
+              permission="$(gh api "repos/$GITHUB_REPOSITORY/collaborators/$merger/permission" --jq .permission 2>/dev/null || true)"
+              if [[ "$permission" == admin ]]; then
+                echo "::warning::Pull request #$number has no independent approval; accepted because it was merged by repository administrator $merger"
+                return 0
+              fi
+            fi
+            echo "Pull request #$number has no approval from a user with write access other than its author on its final head $head, and was not merged by a repository administrator" >&2
             return 1
           }
 

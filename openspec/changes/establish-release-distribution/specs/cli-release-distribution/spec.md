@@ -25,7 +25,7 @@ A release SHALL be published only from a merged, reviewed release pull request, 
 - **THEN** the release is not built or published
 
 #### Scenario: Release source not reviewed
-- **WHEN** the merged release pull request lacks an approving review from a user with write access other than its author, or a recovery commit includes changes that were not merged through such a pull request
+- **WHEN** the merged release pull request lacks an approving review from a user with write access other than its author and was not merged by a repository administrator, or a recovery commit includes changes that were not merged through a pull request satisfying the same rule
 - **THEN** the release is not built or published
 
 #### Scenario: Tag matches tested commit

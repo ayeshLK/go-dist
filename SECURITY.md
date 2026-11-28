@@ -14,7 +14,7 @@ and its OIDC issuer is `https://token.actions.githubusercontent.com`. `scripts/i
 
 ## Release process and its limits
 
-A release is built only from a merged, approved release pull request, tested, signed, verified on all four supported platforms, and published after approval in the protected `release` environment.
+A release is built only from a merged release pull request that either has an approving review from a user with write access other than its author or was merged by a repository administrator (the sole-maintainer case, logged as a warning), tested, signed, verified on all four supported platforms, and published after approval in the protected `release` environment.
 
 This repository currently has a single maintainer, who both starts a release and approves its publication. GitHub's self-review prevention cannot be enabled in that setup, so the approval is a deliberate second step rather than a second person's review. Administrator bypass is also allowed on the `release` environment, so the sole maintainer could skip the approval step; it is a process control, not an enforced one. Adding a second maintainer should turn on self-review prevention, disable administrator bypass, and require a reviewed release pull request. Release signing and the `RELEASE_PLEASE_TOKEN` credential are the main assets to protect.
 
