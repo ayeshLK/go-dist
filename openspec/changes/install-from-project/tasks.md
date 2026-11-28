@@ -19,8 +19,8 @@
 ## 3. Documentation and smoke coverage
 
 - [x] 3.1 Rewrite the README around the native model (declare with `go get go@… toolchain@…`, Go resolves, `go-dist` provisions), document that the `toolchain` line is a minimum and what each `GOTOOLCHAIN` value does, and document project mode; update the help text. Verify the documented output against the smoke run.
-- [ ] 3.2 Extend `scripts/smoke.sh` so the project toolchain is provisioned by running `go-dist install` inside a project, asserting the default is unchanged, the managed `go<version>` exists, and native Go with `GOTOOLCHAIN=path` selects it inside the project and the default outside it, while keeping the existing activate-on-install, re-install, and negative assertions. Verify the script passes locally and in the CI smoke matrix.
+- [x] 3.2 Extend `scripts/smoke.sh` so the project toolchain is provisioned by running `go-dist install` inside a project, asserting the default is unchanged, the managed `go<version>` exists, and native Go with `GOTOOLCHAIN=path` selects it inside the project and the default outside it, while keeping the existing activate-on-install, re-install, and negative assertions. Verify the script passes locally and in the CI smoke matrix.
 
 ## 4. Integration verification
 
-- [ ] 4.1 Push the feature branch and open a pull request targeting `master` with a `feat:` title. Verify all CI jobs pass and record the PR URL in the handoff.
+- [x] 4.1 Push the feature branch and open a pull request targeting `master` with a `feat:` title. Verify all CI jobs pass and record the PR URL in the handoff.
