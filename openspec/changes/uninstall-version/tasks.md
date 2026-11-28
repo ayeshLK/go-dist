@@ -17,8 +17,8 @@
 ## 3. Documentation and smoke coverage
 
 - [x] 3.1 Update the README and help text to document `uninstall`, including what happens to the default, that no confirmation is asked, that a project still needing the removed version makes Go download it (or fail under `GOTOOLCHAIN=path`) until `go-dist install` is run in the project, and that hidden `.uninstall-*` leftovers are safe to delete. Verify the documented output against a smoke run.
-- [ ] 3.2 Extend `scripts/smoke.sh` so the fallback is always exercised: select the newer fixture version as the default, uninstall it and assert the older one becomes the default, then uninstall that last version and assert through `list --offline` and the absence of `bin/go` and `active` that the machine is back to no default. When the optional latest install is present, also uninstall a non-default version first. Verify the script passes locally and in the CI smoke matrix.
+- [x] 3.2 Extend `scripts/smoke.sh` so the fallback is always exercised: select the newer fixture version as the default, uninstall it and assert the older one becomes the default, then uninstall that last version and assert through `list --offline` and the absence of `bin/go` and `active` that the machine is back to no default. When the optional latest install is present, also uninstall a non-default version first. Verify the script passes locally and in the CI smoke matrix.
 
 ## 4. Integration verification
 
-- [ ] 4.1 Push the feature branch and open a pull request targeting `master` with a `feat:` title. Verify all CI jobs pass and record the PR URL in the handoff.
+- [x] 4.1 Push the feature branch and open a pull request targeting `master` with a `feat:` title. Verify all CI jobs pass and record the PR URL in the handoff.
