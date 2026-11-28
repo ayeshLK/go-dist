@@ -40,16 +40,22 @@ go-dist install 1.23.4
 go-dist list
 ```
 
+**Installing a version also makes it the machine-wide default.** After `go-dist install 1.23.4` you do not need `go-dist use`; the output names the previous default when there was one, for example `Using Go 1.23.4 as the machine-wide default (was 1.22.1)`. This means installing a version only to try it, or only so a project's `toolchain` directive can find it, moves your default too. Switch back with `go-dist use <previous version>`.
+
+Installing a version that is already installed prints a warning on stderr and changes nothing, so it is safe to re-run in scripts. A successful exit from a re-run does **not** mean that version is the default; run `go-dist use <version>` to select it.
+
 Distributions, active state, and managed command links live under the user config directory: usually `~/.config/go-dist` on Linux and `~/Library/Application Support/go-dist` on macOS. Existing Go installations are left untouched. Installation downloads the official release archive and checks its SHA-256 against the official release metadata.
 
 ## Select a default
+
+A freshly installed version is already the default. To switch between versions that are already installed, run:
 
 ```sh
 go-dist use 1.23.4
 go-dist list
 ```
 
-The manager creates a stable `bin/go` link and a `bin/go1.23.4` versioned command. Add the manager's `bin` directory to your shell `PATH` when prompted. For example, using the printed path:
+Installing or selecting a version creates a stable `bin/go` link and a `bin/go1.23.4` versioned command. Add the manager's `bin` directory to your shell `PATH` when prompted. For example, using the printed path:
 
 ```sh
 export PATH="$HOME/.config/go-dist/bin:$PATH"

@@ -62,10 +62,26 @@ else
 fi
 cd "$work"
 
-"$bin" install "$DEFAULT_VERSION"
-"$bin" install "$PROJECT_VERSION"
-"$bin" use "$PROJECT_VERSION"
+# Installing a fresh version makes it the default, with no use step.
+install_output="$("$bin" install "$DEFAULT_VERSION")"
+echo "$install_output"
+grep -qx "Using Go $DEFAULT_VERSION as the machine-wide default" <<<"$install_output"
+grep -qx "\* go$DEFAULT_VERSION" <<<"$("$bin" list)"
+
+# A second install replaces the default and names the previous one.
+install_output="$("$bin" install "$PROJECT_VERSION")"
+echo "$install_output"
+grep -qx "Using Go $PROJECT_VERSION as the machine-wide default (was $DEFAULT_VERSION)" <<<"$install_output"
+grep -qx "\* go$PROJECT_VERSION" <<<"$("$bin" list)"
+
+# use switches between installed versions.
 "$bin" use "$DEFAULT_VERSION"
+
+# Re-installing warns on stderr, succeeds, and leaves the default unchanged.
+reinstall_stdout="$("$bin" install "$PROJECT_VERSION" 2>"$work/reinstall.err")"
+[[ -z "$reinstall_stdout" ]]
+grep -q "already installed" "$work/reinstall.err"
+grep -q "go-dist use $PROJECT_VERSION" "$work/reinstall.err"
 
 list_output="$("$bin" list)"
 echo "$list_output"
