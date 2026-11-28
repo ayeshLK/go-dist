@@ -29,6 +29,16 @@ The CLI SHALL list the Go distributions it manages, identify the machine-wide de
 - **WHEN** a user requests the distribution list
 - **THEN** it appears in the Installed section
 
+#### Scenario: Installed version missing from the release list
+- **GIVEN** an installed version that the official release list no longer contains
+- **WHEN** a user requests the distribution list
+- **THEN** it still appears in the Installed section
+
+#### Scenario: Unrecognized installed names
+- **GIVEN** the managed versions directory contains names that are not Go versions
+- **WHEN** a user requests the distribution list
+- **THEN** they are listed after the recognized versions, in alphabetical order
+
 #### Scenario: No managed versions are installed
 - **WHEN** a user requests the list and no managed distributions are installed
 - **THEN** the Installed section reports that no managed Go distributions are installed
@@ -36,6 +46,15 @@ The CLI SHALL list the Go distributions it manages, identify the machine-wide de
 #### Scenario: Available releases are grouped by minor version
 - **WHEN** a user requests the distribution list and the release list can be retrieved
 - **THEN** the CLI displays, after a blank line, an Available section naming the platform, with one group per minor version, newest group first, listing every stable patch release newest first
+
+#### Scenario: Releases with no patch number
+- **GIVEN** a minor version has stable releases such as 1.20 and 1.20.1 and 1.20.14
+- **WHEN** a user requests the distribution list
+- **THEN** the group shows `1.20` as written, after the patch releases, below the `go1.20` label
+
+#### Scenario: Groups line up
+- **WHEN** a user requests the distribution list
+- **THEN** every group's versions start in the same column, set by the longest group label
 
 #### Scenario: Available excludes installed versions
 - **GIVEN** a version is installed
@@ -66,10 +85,25 @@ The CLI SHALL list the Go distributions it manages, identify the machine-wide de
 - **WHEN** a user requests the distribution list
 - **THEN** the Available section says so
 
+#### Scenario: No stable release for the platform
+- **GIVEN** the release list contains no stable release with an archive for the platform
+- **WHEN** a user requests the distribution list
+- **THEN** the Available section says that no stable releases are available for the platform
+
 #### Scenario: Release list cannot be retrieved
 - **GIVEN** the official release list cannot be retrieved
 - **WHEN** a user requests the distribution list
-- **THEN** the CLI displays the Installed section, reports on its error stream that available releases could not be fetched and why, and exits successfully
+- **THEN** the CLI displays the Installed section, reports on its error stream that available releases could not be fetched and why, shows no `(latest)` marker, and exits successfully
+
+#### Scenario: Nothing installed and no release list
+- **GIVEN** no managed versions are installed and the official release list cannot be retrieved
+- **WHEN** a user requests the distribution list
+- **THEN** the CLI reports that no managed Go distributions are installed and, on its error stream, that available releases could not be fetched
+
+#### Scenario: Release list is malformed
+- **GIVEN** the official release list cannot be decoded
+- **WHEN** a user requests the distribution list
+- **THEN** the CLI treats it like an unreachable release list
 
 #### Scenario: Release list is slow
 - **GIVEN** the official release list does not arrive within 30 seconds
