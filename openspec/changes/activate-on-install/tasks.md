@@ -12,8 +12,8 @@
 
 ## 2. Smoke coverage
 
-- [ ] 2.1 Extend `scripts/smoke.sh` to assert that installing a version marks it as the default in `list` output, while keeping its explicit `use` steps for switching. Verify the script passes locally and in the CI smoke matrix and the release verification jobs.
+- [x] 2.1 Extend `scripts/smoke.sh` to assert that installing a version marks it as the default in `list` output, while keeping its explicit `use` steps for switching. Verify the script passes locally and in the CI smoke matrix and the release verification jobs.
 
 ## 3. Integration verification
 
-- [ ] 3.1 Push the feature branch and open a pull request targeting `master` with a `feat:` title. Verify all CI jobs pass and record the PR URL in the handoff.
+- [x] 3.1 Push the feature branch and open a pull request targeting `master` with a `feat:` title. Verify all CI jobs pass and record the PR URL in the handoff.
