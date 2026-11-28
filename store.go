@@ -1,4 +1,4 @@
-// Copyright 2026 Ayesh LK
+// Copyright 2026 Ayesh Almeida
 
 package main
 
