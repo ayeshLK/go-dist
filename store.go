@@ -18,12 +18,14 @@ import (
 	"archive/tar"
 	"archive/zip"
 	"compress/gzip"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -38,7 +40,8 @@ type store struct {
 	root, versions, bin       string
 	releasesURL, downloadBase string
 	httpClient                *http.Client
-	releases                  []release // the official release list, fetched at most once per run
+	releases                  []release     // the official release list, fetched at most once per run
+	listDeadline              time.Duration // total deadline for list's release-list request; zero means listReleaseTimeout
 }
 
 func newStore() (*store, error) {
@@ -70,29 +73,6 @@ func (s *store) active() string {
 		return ""
 	}
 	return filepath.Base(target)
-}
-func (s *store) list(w io.Writer) error {
-	entries, err := os.ReadDir(s.versions)
-	if err != nil {
-		return err
-	}
-	count := 0
-	active := s.active()
-	for _, e := range entries {
-		if !e.IsDir() {
-			continue
-		}
-		count++
-		mark := " "
-		if e.Name() == active {
-			mark = "*"
-		}
-		fmt.Fprintf(w, "%s go%s\n", mark, e.Name())
-	}
-	if count == 0 {
-		fmt.Fprintln(w, "No managed Go distributions are installed.")
-	}
-	return nil
 }
 func (s *store) use(version string) error {
 	v, err := cleanVersion(version)
@@ -138,17 +118,47 @@ type release struct {
 	Files   []artifact
 }
 
-func (s *store) client() *http.Client {
-	if s.httpClient != nil {
-		return s.httpClient
-	}
-	return &http.Client{Timeout: 10 * time.Minute}
+// Limits on the release-list request. The transport limits apply to every
+// request the default client makes and make a dead or blackholed network fail
+// within seconds. The total deadlines depend on the caller: list is
+// interactive and degrades quickly, while the install paths must keep working
+// on slow links. Archive downloads keep the client's long timeout.
+const (
+	connectTimeout         = 10 * time.Second
+	tlsHandshakeTimeout    = 10 * time.Second
+	responseHeaderTimeout  = 15 * time.Second
+	listReleaseTimeout     = 30 * time.Second
+	installReleaseTimeout  = 2 * time.Minute
+	archiveDownloadTimeout = 10 * time.Minute
+)
+
+// newTransport returns a clone of the default transport, so proxy settings and
+// other defaults still apply, with limits that fail fast on a dead network.
+func newTransport() *http.Transport {
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.DialContext = (&net.Dialer{Timeout: connectTimeout, KeepAlive: 30 * time.Second}).DialContext
+	t.TLSHandshakeTimeout = tlsHandshakeTimeout
+	t.ResponseHeaderTimeout = responseHeaderTimeout
+	return t
 }
 
-// releaseList returns the official release list, fetching it on first use only,
-// so resolving "latest" and installing it share one request and one view of
-// the feed.
+func (s *store) client() *http.Client {
+	if s.httpClient == nil {
+		s.httpClient = &http.Client{Transport: newTransport(), Timeout: archiveDownloadTimeout}
+	}
+	return s.httpClient
+}
+
+// releaseList returns the official release list for the install paths,
+// allowing a slow link up to installReleaseTimeout.
 func (s *store) releaseList() ([]release, error) {
+	return s.releaseListWithin(installReleaseTimeout)
+}
+
+// releaseListWithin returns the official release list, fetching it on first
+// use only, so resolving "latest" and installing it share one request and one
+// view of the feed. The deadline covers the whole request, headers and body.
+func (s *store) releaseListWithin(d time.Duration) ([]release, error) {
 	if s.releases != nil {
 		return s.releases, nil
 	}
@@ -156,7 +166,9 @@ func (s *store) releaseList() ([]release, error) {
 	if url == "" {
 		url = releasesURLDefault
 	}
-	releases, err := fetchReleasesWith(s.client(), url)
+	ctx, cancel := context.WithTimeout(context.Background(), d)
+	defer cancel()
+	releases, err := fetchReleases(ctx, s.client(), url)
 	if err != nil {
 		return nil, err
 	}
@@ -379,8 +391,12 @@ func selectArtifact(releases []release, version, goos, arch string) *artifact {
 	}
 	return nil
 }
-func fetchReleasesWith(c *http.Client, url string) ([]release, error) {
-	r, err := c.Get(url)
+func fetchReleases(ctx context.Context, c *http.Client, url string) ([]release, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return nil, err
+	}
+	r, err := c.Do(req)
 	if err != nil {
 		return nil, err
 	}

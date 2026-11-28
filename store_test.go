@@ -28,8 +28,8 @@ func TestStoreListAndUse(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var out bytes.Buffer
-	if err = s.list(&out); err != nil {
+	var out, errOut bytes.Buffer
+	if err = listCommand(s, true, &out, &errOut); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(out.String(), "No managed Go distributions") {
@@ -69,7 +69,7 @@ func TestStoreListAndUse(t *testing.T) {
 		t.Fatalf("failed switch changed active to %q", got)
 	}
 	out.Reset()
-	if err = s.list(&out); err != nil {
+	if err = listCommand(s, true, &out, &errOut); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(out.String(), "* go1.23.0") {

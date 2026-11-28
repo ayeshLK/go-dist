@@ -66,7 +66,7 @@ cd "$work"
 install_output="$("$bin" install "$DEFAULT_VERSION")"
 echo "$install_output"
 grep -qx "Using Go $DEFAULT_VERSION as the machine-wide default" <<<"$install_output"
-grep -qx "\* go$DEFAULT_VERSION" <<<"$("$bin" list)"
+grep -qx "\* go$DEFAULT_VERSION" <<<"$("$bin" list --offline)"
 
 export PATH="$managed_bin:$PATH"
 [[ "$(command -v go)" == "$managed_bin/go" ]]
@@ -86,7 +86,7 @@ echo "$project_install_output"
 grep -q "This project requires Go $PROJECT_VERSION (toolchain line go$PROJECT_VERSION in " <<<"$project_install_output"
 grep -q "compared with Go $DEFAULT_VERSION (go-dist default)" <<<"$project_install_output"
 grep -qx "Installed Go $PROJECT_VERSION in .*" <<<"$project_install_output"
-list_output="$("$bin" list)"
+list_output="$("$bin" list --offline)"
 echo "$list_output"
 grep -qx "\* go$DEFAULT_VERSION" <<<"$list_output"      # the default did not move
 grep -qx "  go$PROJECT_VERSION" <<<"$list_output"
@@ -101,10 +101,34 @@ project_output="$(cd project && GOTOOLCHAIN=path go version)"
 echo "$project_output"
 [[ "$project_output" == *"go$PROJECT_VERSION "* ]]
 
+# One full list call: both sections, installed versions are not repeated under
+# Available, and the newest stable release is marked exactly once.
+full_list="$("$bin" list)"
+echo "$full_list"
+grep -qx "Installed" <<<"$full_list"
+grep -qx "\* go$DEFAULT_VERSION" <<<"$full_list"
+grep -qx "  go$PROJECT_VERSION" <<<"$full_list"
+host_os="$(uname -s | tr '[:upper:]' '[:lower:]')"
+grep -qx "Available (stable, not installed, for $host_os/$arch)" <<<"$full_list"
+available_section="$(sed -n '/^Available (/,$p' <<<"$full_list")"
+grep -qE '^  go1\.[0-9]+ +[0-9]' <<<"$available_section"        # grouped by minor version
+! grep -qE "(^|[[:space:]])($DEFAULT_VERSION|$PROJECT_VERSION)([[:space:]]|$)" <<<"$available_section"
+[[ "$(grep -c '(latest)' <<<"$full_list")" -eq 1 ]]
+! grep -qE 'rc[0-9]|beta[0-9]' <<<"$available_section"           # no prereleases
+
+# An unreachable go.dev degrades: Installed still prints, the failure goes to
+# stderr with a pointer to --offline, and the command succeeds.
+degraded_err="$work/degraded.err"
+degraded_out="$(HTTPS_PROXY=http://127.0.0.1:9 https_proxy=http://127.0.0.1:9 NO_PROXY= no_proxy= "$bin" list 2>"$degraded_err")"
+grep -qx "\* go$DEFAULT_VERSION" <<<"$degraded_out"
+! grep -q 'Available' <<<"$degraded_out"
+grep -q "could not fetch the available releases" "$degraded_err"
+grep -q -- "--offline" "$degraded_err"
+
 # Re-running is safe: nothing is downloaded and the default is unchanged.
 again_output="$(cd project && "$bin" install)"
 grep -qx "Go $PROJECT_VERSION is already installed" <<<"$again_output"
-grep -qx "\* go$DEFAULT_VERSION" <<<"$("$bin" list)"
+grep -qx "\* go$DEFAULT_VERSION" <<<"$("$bin" list --offline)"
 
 # A project the default already satisfies installs nothing.
 mkdir satisfied
@@ -114,7 +138,7 @@ grep -q "^Nothing to install: " <<<"$satisfied_output"
 
 # use switches between installed versions.
 "$bin" use "$PROJECT_VERSION"
-grep -qx "\* go$PROJECT_VERSION" <<<"$("$bin" list)"
+grep -qx "\* go$PROJECT_VERSION" <<<"$("$bin" list --offline)"
 "$bin" use "$DEFAULT_VERSION"
 
 # Re-installing by name warns on stderr, succeeds, and leaves the default unchanged.
@@ -122,7 +146,7 @@ reinstall_stdout="$("$bin" install "$PROJECT_VERSION" 2>"$work/reinstall.err")"
 [[ -z "$reinstall_stdout" ]]
 grep -q "already installed" "$work/reinstall.err"
 grep -q "go-dist use $PROJECT_VERSION" "$work/reinstall.err"
-grep -qx "\* go$DEFAULT_VERSION" <<<"$("$bin" list)"
+grep -qx "\* go$DEFAULT_VERSION" <<<"$("$bin" list --offline)"
 
 # Negative check: without the managed versioned command, selection must fail.
 rm "$managed_bin/go$PROJECT_VERSION"
@@ -143,7 +167,7 @@ if [[ "${SMOKE_LATEST:-}" == 1 ]]; then
   else
     grep -qF "Installed Go $resolved in " <<<"$latest_output"
     grep -qxF "Using Go $resolved as the machine-wide default (was $DEFAULT_VERSION)" <<<"$latest_output"
-    grep -qxF "* go$resolved" <<<"$("$bin" list)"
+    grep -qxF "* go$resolved" <<<"$("$bin" list --offline)"
     latest_go="$(GOTOOLCHAIN=path go version)"
     echo "$latest_go"
     [[ "$latest_go" == *"go$resolved "* ]]

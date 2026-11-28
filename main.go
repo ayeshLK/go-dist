@@ -75,14 +75,15 @@ func run(args []string, out, errOut io.Writer, pathEnv string) error {
 			return errors.New("usage: go-dist install [<version>|latest]")
 		}
 	case "list":
-		if len(args) != 1 {
-			return errors.New("usage: go-dist list")
+		offline, err := parseListArgs(args[1:])
+		if err != nil {
+			return err
 		}
 		store, err := newStore()
 		if err != nil {
 			return err
 		}
-		return store.list(out)
+		return listCommand(store, offline, out, errOut)
 	case "use":
 		if len(args) != 2 {
 			return errors.New("usage: go-dist use <version>")
@@ -132,6 +133,48 @@ func installCommand(store *store, version string, out, errOut io.Writer, pathEnv
 		fmt.Fprintf(out, "Using Go %s as the machine-wide default\n", res.Version)
 	}
 	return store.pathGuidance(out, pathEnv)
+}
+
+// parseListArgs parses the arguments of list. Anything other than --offline is
+// a usage error, reported before anything is created on disk.
+func parseListArgs(args []string) (offline bool, err error) {
+	fs := flag.NewFlagSet("list", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	off := fs.Bool("offline", false, "")
+	if err := fs.Parse(args); err != nil || fs.NArg() > 0 {
+		return false, errors.New("usage: go-dist list [--offline]")
+	}
+	return *off, nil
+}
+
+// listCommand prints the installed versions and, unless offline, the stable
+// releases available to install. If the release list cannot be fetched it
+// still prints what is installed, warns on errOut, and succeeds.
+func listCommand(store *store, offline bool, out, errOut io.Writer) error {
+	installed, err := store.installedNames()
+	if err != nil {
+		return err
+	}
+	active := store.active()
+	if offline {
+		_, err = io.WriteString(out, renderList(installed, active, nil))
+		return err
+	}
+	deadline := store.listDeadline
+	if deadline == 0 {
+		deadline = listReleaseTimeout
+	}
+	releases, err := store.releaseListWithin(deadline)
+	if err != nil {
+		fmt.Fprintf(errOut, "warning: could not fetch the available releases from go.dev: %v (use --offline to skip this)\n", err)
+		_, err = io.WriteString(out, renderList(installed, active, nil))
+		return err
+	}
+	groups, anyStable := availableGroups(releases, runtime.GOOS, runtime.GOARCH, installed)
+	latest, _ := resolveLatest(releases, runtime.GOOS, runtime.GOARCH)
+	remote := &remoteView{Groups: groups, AnyStable: anyStable, Latest: latest, GOOS: runtime.GOOS, GOARCH: runtime.GOARCH}
+	_, err = io.WriteString(out, renderList(installed, active, remote))
+	return err
 }
 
 // projectEnv is the environment that affects Go's toolchain selection.
@@ -205,7 +248,8 @@ Commands:
                      (use "latest" for the newest stable release)
   install            Inside a Go module or workspace, install the toolchain the
                      project requires, without changing the default
-  list               List managed releases and mark the active default
+  list [--offline]   List installed versions and the stable releases available
+                     to install; --offline skips the network
   use <version>      Select the default for ordinary go commands
   version            Print the go-dist version
 
