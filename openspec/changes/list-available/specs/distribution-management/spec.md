@@ -8,7 +8,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: List installed and available distributions
-The CLI SHALL list the Go distributions it manages, identify the machine-wide default, and list the stable releases that can be installed for the current platform, as two clearly separated sections.
+The CLI SHALL list the Go distributions it manages, identify the machine-wide default, and list the stable releases that can be installed for the current platform, as two clearly separated sections. With `--offline` it SHALL show only the installed section and make no network request.
 
 #### Scenario: List installed versions
 - **WHEN** a user requests the distribution list
@@ -93,7 +93,7 @@ The CLI SHALL list the Go distributions it manages, identify the machine-wide de
 #### Scenario: Release list cannot be retrieved
 - **GIVEN** the official release list cannot be retrieved
 - **WHEN** a user requests the distribution list
-- **THEN** the CLI displays the Installed section, reports on its error stream that available releases could not be fetched and why, shows no `(latest)` marker, and exits successfully
+- **THEN** the CLI displays the Installed section, reports on its error stream that available releases could not be fetched and why, mentions that `--offline` skips the fetch, shows no `(latest)` marker, and exits successfully
 
 #### Scenario: Nothing installed and no release list
 - **GIVEN** no managed versions are installed and the official release list cannot be retrieved
@@ -104,6 +104,19 @@ The CLI SHALL list the Go distributions it manages, identify the machine-wide de
 - **GIVEN** the official release list cannot be decoded
 - **WHEN** a user requests the distribution list
 - **THEN** the CLI treats it like an unreachable release list
+
+#### Scenario: Offline mode
+- **WHEN** a user runs `go-dist list --offline`
+- **THEN** the CLI makes no network request, displays only the Installed section, shows no `(latest)` marker and no warning, and exits successfully
+
+#### Scenario: Offline mode with nothing installed
+- **GIVEN** no managed versions are installed
+- **WHEN** a user runs `go-dist list --offline`
+- **THEN** the Installed section reports that no managed Go distributions are installed and no Available section is shown
+
+#### Scenario: Unexpected list arguments
+- **WHEN** a user runs `go-dist list` with an unknown option or a positional argument
+- **THEN** the CLI reports the correct usage and exits with an error
 
 #### Scenario: Release list is slow
 - **GIVEN** the official release list does not arrive within 30 seconds

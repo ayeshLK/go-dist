@@ -53,9 +53,11 @@ Rows wrap at a fixed 80 columns, because `go-dist` has no dependencies and a fix
 
 `list` always asks for the release list, through the same per-process memoized fetch used by `install`. On any error (network, status, a malformed body that fails to decode, or timeout) it prints the Installed section, writes `warning: could not fetch the available releases from go.dev: <reason>` to stderr, and exits 0, because the installed list is complete and correct without it. With nothing installed and no network, both the empty-installed message and the warning appear.
 
-### No flag to skip the fetch
+### `--offline` skips the fetch
 
-A flag such as `--installed` would let scripts and offline users avoid the network. It was considered and left out on the maintainer's decision when choosing the offline behavior: the command degrades instead, and a flag can be added later without changing anything else. The cost is mitigated rather than ignored: a dead network fails at the connection limits below instead of waiting for the full deadline, and the smoke script keeps its `list` calls to a minimum.
+`go-dist list --offline` makes no network request and prints only the Installed section: same header, same lines, with no Available section, no `(latest)` marker (it comes from the feed), and no warning, because skipping the network on purpose is not a failure. It exits 0. The name states why the flag exists. The flag is not called `--installed` because it describes the circumstance and the contract (no network), not the output, and it leaves room for `list` to gain other sections later without the flag's meaning drifting. Arguments are parsed with the standard flag set, so an unknown option or a positional argument is a usage error (`usage: go-dist list [--offline]`).
+
+The default path still degrades rather than fails, and its warning points at the escape hatch: `warning: could not fetch the available releases from go.dev: <reason> (use --offline to skip this)`. A dead network also fails at the connection limits below, rather than waiting for the full deadline.
 
 ### Timeouts: fail fast on a dead network, but do not break slow links
 
@@ -63,11 +65,11 @@ Two kinds of limit, both applying only to the release-list request. First, trans
 
 ### Callers that parse `list`
 
-The smoke script reads `list` output with `grep -qx` on `* go<version>` lines. Installed lines keep their shape, but the `(latest)` suffix breaks exact-line matches for the newest version, and every call now downloads the feed, across four platform jobs. The smoke script is updated to match on the line prefix, to assert the sections once, and to use `list` only where a list assertion is the point, checking the default elsewhere with the `go version` assertions it already has.
+The smoke script reads `list` output with `grep -qx` on `* go<version>` lines. Without `--offline`, every call would download the feed across four platform jobs, and the `(latest)` suffix would break exact-line matches for the newest version. The smoke script therefore uses `list --offline` for its installed-version assertions, whose lines keep today's exact shape, and makes one full `list` call to assert the section headers and that installed versions are not repeated under Available.
 
 ## Risks / Trade-offs
 
-- Every `list` makes a network call and downloads about 2.2 MB, and there is no flag to skip it. → Fails within about 10 to 15 seconds on a dead network, bounded at 30 seconds in total, degraded gracefully so Installed still prints, and a `--installed` flag stays an easy later addition.
+- A plain `list` makes a network call and downloads about 2.2 MB. → `list --offline` skips it; otherwise a dead network fails within about 10 to 15 seconds, the total is bounded at 30 seconds, and Installed still prints with a warning that names the flag.
 - Slow but working links could fail `install` under a short total deadline. → Only `list` gets the 30-second total; the install paths get 2 minutes and fast-failing transport limits.
 - Output changes shape for anyone parsing it. → The change lands before the first release, and Installed lines keep their format.
 - The feed's shape could change. → A missing `stable` flag leaves nothing available, shown as the empty-state message rather than a wrong list, and a decode failure degrades like any other fetch failure.
