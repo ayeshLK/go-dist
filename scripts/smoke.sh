@@ -72,7 +72,8 @@ echo "$project_output"
 
 # Negative check: without the managed versioned command, selection must fail.
 rm "$managed_bin/go$PROJECT_VERSION"
-if (cd project && GOTOOLCHAIN=path go version >/dev/null 2>&1); then
+# Restrict PATH to the managed directory so a caller's own go$PROJECT_VERSION cannot be selected.
+if (cd project && PATH="$managed_bin" GOTOOLCHAIN=path "$managed_bin/go" version >/dev/null 2>&1); then
   echo "project selection succeeded without the managed go$PROJECT_VERSION command" >&2
   exit 1
 fi
