@@ -2,6 +2,7 @@
 # Verifies the release build output: archive names and contents, checksums,
 # the asset allowlist, and the injected version in the host-target binary.
 set -euo pipefail
+export LC_ALL=C   # stable sort order across platforms
 
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 work="$(mktemp -d)"
