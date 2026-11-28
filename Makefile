@@ -2,8 +2,10 @@ SHELL := bash
 
 GO ?= go
 BIN := bin
+VERSION ?= 0.0.0-dev
+OUTPUT_DIR ?= dist
 
-.PHONY: check build
+.PHONY: check build release
 check:
 	@set -eu -o pipefail; \
 	unformatted="$$(git ls-files -z '*.go' | xargs -0 gofmt -l)"; \
@@ -18,3 +20,6 @@ check:
 build:
 	@mkdir -p $(BIN)
 	$(GO) build -mod=readonly -o $(BIN)/go-dist .
+
+release:
+	bash scripts/build-release.sh $(VERSION) $(OUTPUT_DIR)

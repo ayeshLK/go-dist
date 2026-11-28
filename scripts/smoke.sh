@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Live smoke test: installs two official Go releases with go-dist in an
 # isolated environment and verifies default and project toolchain selection.
-# Requires network access to go.dev. Optional: EXPECT_ARCH=amd64|arm64.
+# Requires network access to go.dev.
+# Optional: EXPECT_ARCH=amd64|arm64, GODIST_BIN=/abs/path/to/prebuilt/go-dist.
 set -euo pipefail
 
 DEFAULT_VERSION=1.25.0
@@ -23,9 +24,17 @@ fi
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
-# Build before touching PATH.
-bin="$work/go-dist"
-(cd "$repo" && go build -mod=readonly -o "$bin" .)
+# Use the prebuilt binary when GODIST_BIN is set (release verification);
+# otherwise build before touching PATH.
+if [[ -n "${GODIST_BIN:-}" ]]; then
+  bin="$GODIST_BIN"
+  [[ "$bin" == /* ]] || { echo "GODIST_BIN must be an absolute path: $bin" >&2; exit 1; }
+  [[ -x "$bin" && ! -d "$bin" ]] || { echo "GODIST_BIN is not an executable file: $bin" >&2; exit 1; }
+  "$bin" version >/dev/null 2>&1 || { echo "GODIST_BIN does not run: $bin" >&2; exit 1; }
+else
+  bin="$work/go-dist"
+  (cd "$repo" && go build -mod=readonly -o "$bin" .)
+fi
 
 # Isolated environment, outside the checkout.
 export HOME="$work/home"

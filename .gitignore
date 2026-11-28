@@ -21,3 +21,6 @@ coverage.html
 
 # Local security tooling
 .secrets.baseline
+
+# Release build output
+/dist/

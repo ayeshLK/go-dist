@@ -1,0 +1,567 @@
+name: Publish release
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_readiness:
+        description: Confirm the release PR was reviewed and merged and repository release settings are in place
+        required: true
+        type: boolean
+      release_commit:
+        description: Optional master commit for a reviewed-release retry after a post-merge fix
+        required: false
+        type: string
+      verify_published_tag:
+        description: Re-run verification and cleanup for an already published tag (skips build and publish)
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-release
+  cancel-in-progress: false
+
+env:
+  GO_VERSION: '1.26.11'
+  COSIGN_VERSION: v2.4.3
+  COSIGN_IDENTITY: '^https://github\.com/ayeshLK/go-dist/\.github/workflows/release\.yml@refs/heads/master$'
+  COSIGN_ISSUER: 'https://token.actions.githubusercontent.com'
+
+jobs:
+  prepare:
+    name: Validate prepared release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      mode: ${{ steps.mode.outputs.mode }}
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
+      commit: ${{ steps.commit.outputs.commit }}
+      pr: ${{ steps.commit.outputs.pr }}
+    steps:
+      - name: Require a run from master
+        # The signing identity names refs/heads/master, so any other ref would sign with an identity users reject.
+        run: |
+          if [[ "$GITHUB_REF" != "refs/heads/master" ]]; then
+            echo "Releases must be run from master, not $GITHUB_REF" >&2
+            exit 1
+          fi
+
+      - name: Confirm readiness
+        if: inputs.confirm_readiness != true
+        run: |
+          echo 'Publication requires confirming the release PR review and release settings' >&2
+          exit 1
+
+      - name: Select mode
+        id: mode
+        env:
+          VERIFY_TAG: ${{ inputs.verify_published_tag }}
+          RELEASE_COMMIT_INPUT: ${{ inputs.release_commit }}
+        run: |
+          if [[ -n "$VERIFY_TAG" ]]; then
+            [[ "$VERIFY_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Invalid tag: $VERIFY_TAG" >&2; exit 1; }
+            [[ -z "$RELEASE_COMMIT_INPUT" ]] || { echo "release_commit cannot be combined with verify_published_tag" >&2; exit 1; }
+            echo "mode=verify" >> "$GITHUB_OUTPUT"
+          else
+            echo "mode=release" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Check out master
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          ref: master
+          persist-credentials: false
+
+      - name: Resolve the reviewed release commit
+        id: commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_COMMIT_INPUT: ${{ inputs.release_commit }}
+        shell: bash
+        run: |
+          # An approved review on the PR's final head commit, from a user with
+          # write access who is not the PR's author. A merge by a repository
+          # administrator also satisfies the gate (the sole-maintainer case),
+          # and is logged as a warning.
+          require_approval() {
+            local number="$1" head author reviewer permission merger
+            head="$(gh pr view "$number" --repo "$GITHUB_REPOSITORY" --json headRefOid --jq .headRefOid)"
+            author="$(gh pr view "$number" --repo "$GITHUB_REPOSITORY" --json author --jq .author.login)"
+            while read -r reviewer; do
+              [[ -n "$reviewer" && "$reviewer" != "$author" ]] || continue
+              permission="$(gh api "repos/$GITHUB_REPOSITORY/collaborators/$reviewer/permission" --jq .permission 2>/dev/null || true)"
+              if [[ "$permission" == admin || "$permission" == maintain || "$permission" == write ]]; then
+                return 0
+              fi
+            done < <(gh api "repos/$GITHUB_REPOSITORY/pulls/$number/reviews" --paginate \
+              --jq ".[] | select(.state == \"APPROVED\" and .commit_id == \"$head\") | .user.login" | sort -u)
+            merger="$(gh pr view "$number" --repo "$GITHUB_REPOSITORY" --json mergedBy --jq '.mergedBy.login // empty')"
+            if [[ -n "$merger" ]]; then
+              permission="$(gh api "repos/$GITHUB_REPOSITORY/collaborators/$merger/permission" --jq .permission 2>/dev/null || true)"
+              if [[ "$permission" == admin ]]; then
+                echo "::warning::Pull request #$number has no independent approval; accepted because it was merged by repository administrator $merger"
+                return 0
+              fi
+            fi
+            echo "Pull request #$number has no approval from a user with write access other than its author on its final head $head, and was not merged by a repository administrator" >&2
+            return 1
+          }
+
+          mapfile -t pending < <(
+            gh pr list --repo "$GITHUB_REPOSITORY" --state merged --label "autorelease: pending" \
+              --json number,mergeCommit \
+              --jq '.[] | select(.mergeCommit.oid != null) | "\(.number) \(.mergeCommit.oid)"'
+          )
+          if [[ "${#pending[@]}" -ne 1 ]]; then
+            printf 'Expected exactly one merged Release Please PR, found %s:\n' "${#pending[@]}" >&2
+            printf '%s\n' "${pending[@]}" >&2
+            exit 1
+          fi
+          pr="${pending[0]% *}"
+          prepared_commit="${pending[0]##* }"
+          require_approval "$pr"
+          git merge-base --is-ancestor "$prepared_commit" HEAD || {
+            echo "Release PR commit $prepared_commit is not reachable from master" >&2
+            exit 1
+          }
+
+          commit="$prepared_commit"
+          if [[ -n "$RELEASE_COMMIT_INPUT" ]]; then
+            # Resolve once to a full commit SHA so every later comparison and checkout agree.
+            recovery_commit="$(git rev-parse --verify "$RELEASE_COMMIT_INPUT^{commit}")" || {
+              echo "release_commit is not a commit in this repository: $RELEASE_COMMIT_INPUT" >&2
+              exit 1
+            }
+            git merge-base --is-ancestor "$prepared_commit" "$recovery_commit" || {
+              echo "Recovery commit must descend from the merged release PR commit $prepared_commit" >&2
+              exit 1
+            }
+            git merge-base --is-ancestor "$recovery_commit" HEAD || {
+              echo "Recovery commit must be reachable from master" >&2
+              exit 1
+            }
+            # Every commit after the release PR must come from a merged, approved PR.
+            while read -r sha; do
+              [[ -n "$sha" ]] || continue
+              mapfile -t prs < <(gh api "repos/$GITHUB_REPOSITORY/commits/$sha/pulls" --jq '.[] | select(.merged_at != null) | .number')
+              if [[ "${#prs[@]}" -eq 0 ]]; then
+                echo "Recovery commit range includes $sha, which is not part of a merged pull request" >&2
+                exit 1
+              fi
+              approved=false
+              for number in "${prs[@]}"; do
+                if require_approval "$number"; then approved=true; break; fi
+              done
+              [[ "$approved" == true ]] || exit 1
+            done < <(git rev-list "$prepared_commit..$recovery_commit")
+            commit="$recovery_commit"
+            echo "Using reviewed-release recovery commit $commit after $prepared_commit"
+          fi
+          git cat-file -e "$commit^{commit}"
+          git checkout --detach "$commit"
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+          echo "pr=$pr" >> "$GITHUB_OUTPUT"
+
+      - name: Read and validate the prepared version
+        id: version
+        env:
+          VERIFY_TAG: ${{ inputs.verify_published_tag }}
+        shell: bash
+        run: |
+          VERSION="$(jq -er '.["."] | select(type == "string")' .release-please-manifest.json)"
+          if [[ "$VERSION" == "0.0.0" || ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Prepared release must be a non-zero MAJOR.MINOR.PATCH version" >&2
+            exit 1
+          fi
+          TAG="v$VERSION"
+          if [[ -n "$VERIFY_TAG" && "$VERIFY_TAG" != "$TAG" ]]; then
+            echo "Requested tag $VERIFY_TAG does not match the prepared release $TAG" >&2
+            exit 1
+          fi
+          existing_commit="$(git rev-parse --verify --quiet "refs/tags/$TAG^{commit}" || true)"
+          if [[ -n "$existing_commit" && "$existing_commit" != "$(git rev-parse HEAD)" ]]; then
+            echo "Tag $TAG exists at $existing_commit, not the reviewed release commit" >&2
+            exit 1
+          fi
+          if [[ -n "$VERIFY_TAG" && -z "$existing_commit" ]]; then
+            echo "Tag $TAG does not exist, so there is nothing published to verify" >&2
+            exit 1
+          fi
+          version_pattern="${VERSION//./\\.}"
+          if ! grep -Eq "^## (\\[$version_pattern\\](\\([^)]*\\))?|$version_pattern)( |$)" CHANGELOG.md; then
+            echo "CHANGELOG.md has no release section for $VERSION" >&2
+            exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Go
+        if: steps.mode.outputs.mode == 'release'
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: false
+
+      - name: Run the same checks as pull request CI
+        if: steps.mode.outputs.mode == 'release'
+        run: make check
+
+      - name: Race tests
+        if: steps.mode.outputs.mode == 'release'
+        run: go test -race -mod=readonly ./...
+
+  policy:
+    name: Verify release environment policy
+    needs: prepare
+    if: needs.prepare.outputs.mode == 'release'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Require a protected release environment
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          # Fail closed: GitHub creates a missing environment without protection rules.
+          env_json="$(gh api "repos/$GITHUB_REPOSITORY/environments/release")" || {
+            echo "Cannot read the release environment; it must exist with required reviewers" >&2
+            exit 1
+          }
+          jq -e '[.protection_rules[]? | select(.type == "required_reviewers") | .reviewers | length] | any(. > 0)' <<<"$env_json" >/dev/null || {
+            echo "The release environment has no required reviewers" >&2
+            exit 1
+          }
+          jq -e '.deployment_branch_policy.custom_branch_policies == true' <<<"$env_json" >/dev/null || {
+            echo "The release environment must restrict deployments to master with a custom branch policy" >&2
+            exit 1
+          }
+          branches="$(gh api "repos/$GITHUB_REPOSITORY/environments/release/deployment-branch-policies" --jq '[.branch_policies[].name] | sort | join(",")')"
+          [[ "$branches" == "master" ]] || {
+            echo "The release environment must deploy only from master, found: $branches" >&2
+            exit 1
+          }
+
+  build-release:
+    name: Build and sign release artifacts
+    needs: prepare
+    if: needs.prepare.outputs.mode == 'release'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Check out reviewed commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.commit }}
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: false
+
+      - name: Build release artifacts
+        env:
+          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+        run: make release VERSION="$RELEASE_TAG" OUTPUT_DIR=dist
+
+      - name: Install Cosign
+        uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+        with:
+          cosign-release: ${{ env.COSIGN_VERSION }}
+
+      - name: Sign and verify release artifacts
+        shell: bash
+        run: |
+          for artifact in dist/go-dist_*.tar.gz dist/SHA256SUMS; do
+            cosign sign-blob --yes \
+              --output-signature "${artifact}.sig" \
+              --output-certificate "${artifact}.pem" \
+              "$artifact"
+            cosign verify-blob \
+              --signature "${artifact}.sig" \
+              --certificate "${artifact}.pem" \
+              --certificate-identity-regexp "$COSIGN_IDENTITY" \
+              --certificate-oidc-issuer "$COSIGN_ISSUER" \
+              "$artifact"
+          done
+          bash scripts/list-release-assets.sh dist >/dev/null
+
+      - name: Upload signed release artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-artifacts
+          path: dist
+          if-no-files-found: error
+
+  verify-installers:
+    name: Verify native install (${{ matrix.target }})
+    needs: [prepare, build-release]
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, target: linux_amd64, arch: amd64 }
+          - { os: ubuntu-24.04-arm, target: linux_arm64, arch: arm64 }
+          - { os: macos-15-intel, target: darwin_amd64, arch: amd64 }
+          - { os: macos-latest, target: darwin_arm64, arch: arm64 }
+    steps:
+      - name: Check out reviewed commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.commit }}
+          persist-credentials: false
+
+      - name: Download signed release artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-artifacts
+          path: dist
+
+      - name: Install Cosign
+        uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+        with:
+          cosign-release: ${{ env.COSIGN_VERSION }}
+
+      - name: Install, smoke test, upgrade, and uninstall from the signed archive
+        env:
+          EXPECT_ARCH: ${{ matrix.arch }}
+          EXPECTED_VERSION: ${{ needs.prepare.outputs.version }}
+          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+        shell: bash
+        run: |
+          # Assert the runner architecture so a runner label change cannot drop coverage.
+          case "$(uname -m)" in x86_64|amd64) actual=amd64 ;; aarch64|arm64) actual=arm64 ;; *) actual=unknown ;; esac
+          [[ "$actual" == "$EXPECT_ARCH" ]] || { echo "expected $EXPECT_ARCH runner, got $actual" >&2; exit 1; }
+
+          install_dir="$RUNNER_TEMP/go-dist-bin"
+          export GODIST_RELEASE_DIR="$GITHUB_WORKSPACE/dist" GODIST_VERSION="$RELEASE_TAG" GODIST_INSTALL_DIR="$install_dir"
+          bash scripts/install.sh
+          [[ "$("$install_dir/go-dist" version)" == "go-dist $EXPECTED_VERSION" ]]
+
+          # The same assertions as pull request CI, against the binary installed from the signed archive.
+          GODIST_BIN="$install_dir/go-dist" bash scripts/smoke.sh
+
+          # Upgrade over the existing executable, then uninstall.
+          bash scripts/install.sh
+          [[ "$("$install_dir/go-dist" version)" == "go-dist $EXPECTED_VERSION" ]]
+          bash scripts/uninstall.sh
+          test ! -e "$install_dir/go-dist"
+
+  verify-signed-artifacts:
+    name: Verify all signed release archives
+    needs: [prepare, build-release]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out reviewed commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.commit }}
+          persist-credentials: false
+
+      - name: Download signed release artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-artifacts
+          path: dist
+
+      - name: Install Cosign
+        uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+        with:
+          cosign-release: ${{ env.COSIGN_VERSION }}
+
+      - name: Verify the exact workflow identity and all checksums
+        env:
+          EXPECTED_VERSION: ${{ needs.prepare.outputs.version }}
+        shell: bash
+        run: |
+          bash scripts/list-release-assets.sh dist >/dev/null
+          [[ "$(sed -n 's/^# version=//p' dist/SHA256SUMS)" == "$EXPECTED_VERSION" ]]
+          for blob in dist/SHA256SUMS dist/go-dist_*.tar.gz; do
+            cosign verify-blob --signature "$blob.sig" --certificate "$blob.pem" \
+              --certificate-identity-regexp "$COSIGN_IDENTITY" --certificate-oidc-issuer "$COSIGN_ISSUER" "$blob"
+          done
+          (cd dist && grep -v '^#' SHA256SUMS | sha256sum -c -)
+
+  publish:
+    name: Publish GitHub release
+    needs: [prepare, policy, build-release, verify-installers, verify-signed-artifacts]
+    if: needs.prepare.outputs.mode == 'release'
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - name: Check out reviewed commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          ref: ${{ needs.prepare.outputs.commit }}
+          persist-credentials: false
+
+      - name: Download signed release artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-artifacts
+          path: dist
+
+      - name: Create a draft release, upload the allowlisted assets, and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+          RELEASE_COMMIT: ${{ needs.prepare.outputs.commit }}
+        shell: bash
+        run: |
+          mapfile -t assets < <(bash scripts/list-release-assets.sh dist)
+
+          notes_file="$RUNNER_TEMP/release-notes.md"
+          awk -v version="${RELEASE_TAG#v}" '
+            /^## / {
+              if (found) exit
+              plain="## " version
+              linked="## [" version "]"
+              if ($0 == plain || index($0, plain " ") == 1 ||
+                  $0 == linked || index($0, linked "(") == 1 ||
+                  index($0, linked " ") == 1) {
+                found=1
+                next
+              }
+            }
+            found { print }
+          ' CHANGELOG.md > "$notes_file"
+          [[ -s "$notes_file" ]] || { echo "Reviewed changelog entry for $RELEASE_TAG is empty or missing" >&2; exit 1; }
+
+          existing_commit="$(git rev-parse --verify --quiet "refs/tags/$RELEASE_TAG^{commit}" || true)"
+          if [[ -n "$existing_commit" && "$existing_commit" != "$RELEASE_COMMIT" ]]; then
+            echo "Existing tag $RELEASE_TAG points to $existing_commit, expected $RELEASE_COMMIT" >&2
+            exit 1
+          fi
+          release_exists=false
+          if release_json="$(gh release view "$RELEASE_TAG" --json isDraft 2>/dev/null)"; then
+            release_exists=true
+            [[ "$(jq -r '.isDraft' <<<"$release_json")" == true ]] || {
+              echo "Release $RELEASE_TAG already exists and is published" >&2
+              exit 1
+            }
+          fi
+          if [[ "$release_exists" == false ]]; then
+            if [[ -n "$existing_commit" ]]; then
+              gh release create "$RELEASE_TAG" --draft --verify-tag --notes-file "$notes_file"
+            else
+              gh release create "$RELEASE_TAG" --draft --target "$RELEASE_COMMIT" --notes-file "$notes_file"
+            fi
+          else
+            gh release edit "$RELEASE_TAG" --notes-file "$notes_file"
+          fi
+          if [[ -z "$existing_commit" ]]; then
+            draft_target="$(gh release view "$RELEASE_TAG" --json targetCommitish --jq .targetCommitish)"
+            [[ "$draft_target" == "$RELEASE_COMMIT" ]] || {
+              echo "Draft release $RELEASE_TAG targets $draft_target, expected $RELEASE_COMMIT" >&2
+              exit 1
+            }
+          fi
+          gh release upload "$RELEASE_TAG" "${assets[@]}" --clobber
+          expected_assets="$(for asset in "${assets[@]}"; do basename "$asset"; done | sort)"
+          actual_assets="$(gh release view "$RELEASE_TAG" --json assets --jq '.assets[].name' | sort)"
+          [[ "$actual_assets" == "$expected_assets" ]] || {
+            echo 'Draft release asset set does not exactly match the signed build output' >&2
+            diff -u <(printf '%s\n' "$expected_assets") <(printf '%s\n' "$actual_assets") || true
+            exit 1
+          }
+          gh release edit "$RELEASE_TAG" --draft=false
+
+  post-publish:
+    name: Verify published release
+    needs: [prepare, publish]
+    # Runs after a successful publish, or on its own when re-verifying a published tag.
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && (needs.publish.result == 'success' || needs.prepare.outputs.mode == 'verify') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Check out reviewed commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          ref: ${{ needs.prepare.outputs.commit }}
+          persist-credentials: false
+
+      - name: Download tested release artifacts
+        if: needs.prepare.outputs.mode == 'release'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-artifacts
+          path: dist
+
+      - name: Install Cosign
+        uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+        with:
+          cosign-release: ${{ env.COSIGN_VERSION }}
+
+      - name: Verify the published release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+          RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+          RELEASE_COMMIT: ${{ needs.prepare.outputs.commit }}
+          MODE: ${{ needs.prepare.outputs.mode }}
+        shell: bash
+        run: |
+          [[ "$(gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft)" == false ]] || {
+            echo "release $RELEASE_TAG is not published" >&2
+            exit 1
+          }
+          git fetch origin "refs/tags/$RELEASE_TAG:refs/tags/$RELEASE_TAG"
+          [[ "$(git rev-parse "$RELEASE_TAG^{commit}")" == "$RELEASE_COMMIT" ]] || {
+            echo "Tag $RELEASE_TAG does not resolve to the reviewed commit $RELEASE_COMMIT" >&2
+            exit 1
+          }
+
+          mkdir published
+          gh release download "$RELEASE_TAG" --dir published
+          mapfile -t assets < <(bash scripts/list-release-assets.sh published)
+          expected_assets="$(printf '%s\n' "${assets[@]}" | xargs -n1 basename | sort)"
+          actual_assets="$(cd published && printf '%s\n' * | sort)"
+          [[ "$actual_assets" == "$expected_assets" ]] || {
+            echo 'published release asset set differs from the upload allowlist' >&2
+            diff -u <(printf '%s\n' "$expected_assets") <(printf '%s\n' "$actual_assets") || true
+            exit 1
+          }
+          if [[ "$MODE" == release ]]; then
+            for asset in "${assets[@]}"; do
+              cmp -s "dist/$(basename "$asset")" "$asset" || {
+                echo "published asset differs from the tested signed artifact: $(basename "$asset")" >&2
+                exit 1
+              }
+            done
+          fi
+
+          [[ "$(sed -n 's/^# version=//p' published/SHA256SUMS)" == "$RELEASE_VERSION" ]]
+          for blob in published/SHA256SUMS published/go-dist_*.tar.gz; do
+            cosign verify-blob --signature "$blob.sig" --certificate "$blob.pem" \
+              --certificate-identity-regexp "$COSIGN_IDENTITY" --certificate-oidc-issuer "$COSIGN_ISSUER" "$blob"
+          done
+          (cd published && grep -v '^#' SHA256SUMS | sha256sum -c -)
+
+          mkdir runtime
+          tar -xzf "published/go-dist_${RELEASE_VERSION}_linux_amd64.tar.gz" -C runtime go-dist
+          [[ "$(runtime/go-dist version)" == "go-dist $RELEASE_VERSION" ]]
+
+      - name: Remove the completed release marker
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_PR: ${{ needs.prepare.outputs.pr }}
+        run: |
+          gh pr edit "$RELEASE_PR" --repo "$GITHUB_REPOSITORY" --remove-label "autorelease: pending"
