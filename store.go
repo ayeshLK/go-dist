@@ -1,0 +1,348 @@
+// Copyright 2026 Ayesh LK
+
+package main
+
+import (
+	"archive/tar"
+	"archive/zip"
+	"compress/gzip"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"time"
+)
+
+const releasesURLDefault = "https://go.dev/dl/?mode=json&include=all"
+
+type store struct {
+	root, versions, bin       string
+	releasesURL, downloadBase string
+	httpClient                *http.Client
+}
+
+func newStore() (*store, error) {
+	base, err := os.UserConfigDir()
+	if err != nil {
+		return nil, err
+	}
+	root := filepath.Join(base, "go-dist")
+	return newStoreAt(root)
+}
+func newStoreAt(root string) (*store, error) {
+	abs, err := filepath.Abs(root)
+	if err != nil {
+		return nil, err
+	}
+	s := &store{root: abs, versions: filepath.Join(abs, "versions"), bin: filepath.Join(abs, "bin")}
+	if err = os.MkdirAll(s.versions, 0755); err != nil {
+		return nil, err
+	}
+	if err = os.MkdirAll(s.bin, 0755); err != nil {
+		return nil, err
+	}
+	return s, nil
+}
+func (s *store) activePath() string { return filepath.Join(s.root, "active") }
+func (s *store) active() string {
+	target, err := os.Readlink(s.activePath())
+	if err != nil {
+		return ""
+	}
+	return filepath.Base(target)
+}
+func (s *store) list(w io.Writer) error {
+	entries, err := os.ReadDir(s.versions)
+	if err != nil {
+		return err
+	}
+	count := 0
+	active := s.active()
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		count++
+		mark := " "
+		if e.Name() == active {
+			mark = "*"
+		}
+		fmt.Fprintf(w, "%s go%s\n", mark, e.Name())
+	}
+	if count == 0 {
+		fmt.Fprintln(w, "No managed Go distributions are installed.")
+	}
+	return nil
+}
+func (s *store) use(version string) error {
+	v, err := cleanVersion(version)
+	if err != nil {
+		return err
+	}
+	target := filepath.Join(s.versions, v)
+	if st, err := os.Stat(filepath.Join(target, "bin", "go")); err != nil || st.IsDir() {
+		return fmt.Errorf("Go %s is not installed", v)
+	}
+	if err := os.MkdirAll(s.bin, 0755); err != nil {
+		return err
+	}
+	if err := replaceSymlink(target, s.activePath()); err != nil {
+		return err
+	}
+	if err := replaceSymlink(filepath.Join(target, "bin", "go"), filepath.Join(s.bin, "go")); err != nil {
+		return err
+	}
+	versioned := filepath.Join(s.bin, "go"+v)
+	if err := replaceSymlink(filepath.Join(target, "bin", "go"), versioned); err != nil {
+		return err
+	}
+	return nil
+}
+func replaceSymlink(target, link string) error {
+	tmp := link + fmt.Sprintf(".tmp-%d", os.Getpid())
+	_ = os.Remove(tmp)
+	if err := os.Symlink(target, tmp); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, link); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	return nil
+}
+
+type artifact struct{ Filename, OS, Arch, Version, SHA256 string }
+type release struct {
+	Version string
+	Files   []artifact
+}
+
+func (s *store) install(version string) error {
+	if err := ensureSupportedArch(); err != nil {
+		return err
+	}
+	v, err := cleanVersion(version)
+	if err != nil {
+		return err
+	}
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+		return fmt.Errorf("unsupported operating system %q", runtime.GOOS)
+	}
+	if _, err := os.Stat(filepath.Join(s.versions, v, "bin", "go")); err == nil {
+		return fmt.Errorf("Go %s is already installed", v)
+	}
+	releaseURL := s.releasesURL
+	if releaseURL == "" {
+		releaseURL = releasesURLDefault
+	}
+	client := s.httpClient
+	if client == nil {
+		client = &http.Client{Timeout: 10 * time.Minute}
+	}
+	releases, err := fetchReleasesWith(client, releaseURL)
+	if err != nil {
+		return err
+	}
+	selected := selectArtifact(releases, v, runtime.GOOS, runtime.GOARCH)
+	if selected == nil {
+		return fmt.Errorf("Go %s is unavailable for %s/%s", v, runtime.GOOS, runtime.GOARCH)
+	}
+	base := s.downloadBase
+	if base == "" {
+		base = "https://go.dev/dl/"
+	}
+	url := strings.TrimRight(base, "/") + "/" + selected.Filename
+	resp, err := client.Get(url)
+	if err != nil {
+		return fmt.Errorf("download %s: %w", url, err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("download %s: %s", url, resp.Status)
+	}
+	tmp, err := os.CreateTemp(s.root, "download-*")
+	if err != nil {
+		return err
+	}
+	tmpName := tmp.Name()
+	defer os.Remove(tmpName)
+	h := sha256.New()
+	if _, err = io.Copy(io.MultiWriter(tmp, h), resp.Body); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err = tmp.Close(); err != nil {
+		return err
+	}
+	if !strings.EqualFold(hex.EncodeToString(h.Sum(nil)), selected.SHA256) {
+		return errors.New("download checksum does not match official release metadata")
+	}
+	stage, err := os.MkdirTemp(s.versions, ".install-*")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(stage)
+	if strings.HasSuffix(selected.Filename, ".zip") {
+		err = extractZip(tmpName, stage)
+	} else {
+		err = extractTarGz(tmpName, stage)
+	}
+	if err != nil {
+		return err
+	}
+	root := filepath.Join(stage, "go")
+	if st, e := os.Stat(filepath.Join(root, "bin", "go")); e != nil || st.IsDir() {
+		return errors.New("release archive does not contain a Go toolchain")
+	}
+	dest := filepath.Join(s.versions, v)
+	if err = os.Rename(root, dest); err != nil {
+		return err
+	}
+	return nil
+}
+
+func selectArtifact(releases []release, version, goos, arch string) *artifact {
+	for _, r := range releases {
+		if strings.TrimPrefix(r.Version, "go") != version {
+			continue
+		}
+		for i := range r.Files {
+			f := &r.Files[i]
+			if f.OS == goos && f.Arch == arch && (strings.HasSuffix(f.Filename, ".tar.gz") || strings.HasSuffix(f.Filename, ".zip")) {
+				return f
+			}
+		}
+		return nil
+	}
+	return nil
+}
+func fetchReleasesWith(c *http.Client, url string) ([]release, error) {
+	r, err := c.Get(url)
+	if err != nil {
+		return nil, err
+	}
+	defer r.Body.Close()
+	if r.StatusCode != 200 {
+		return nil, fmt.Errorf("fetch release list: %s", r.Status)
+	}
+	var out []release
+	err = json.NewDecoder(r.Body).Decode(&out)
+	return out, err
+}
+func extractTarGz(file, dest string) error {
+	f, err := os.Open(file)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	gz, err := gzip.NewReader(f)
+	if err != nil {
+		return err
+	}
+	defer gz.Close()
+	tr := tar.NewReader(gz)
+	for {
+		h, e := tr.Next()
+		if e == io.EOF {
+			break
+		}
+		if e != nil {
+			return e
+		}
+		name := filepath.Clean(h.Name)
+		if name == "." || filepath.IsAbs(name) || name == ".." || strings.HasPrefix(name, ".."+string(filepath.Separator)) {
+			return errors.New("unsafe archive path")
+		}
+		p := filepath.Join(dest, name)
+		if !strings.HasPrefix(p, dest+string(filepath.Separator)) {
+			return errors.New("unsafe archive path")
+		}
+		switch h.Typeflag {
+		case tar.TypeDir:
+			if e = os.MkdirAll(p, os.FileMode(h.Mode)); e != nil {
+				return e
+			}
+		case tar.TypeReg, tar.TypeRegA:
+			if e = os.MkdirAll(filepath.Dir(p), 0755); e != nil {
+				return e
+			}
+			out, e := os.OpenFile(p, os.O_CREATE|os.O_EXCL|os.O_WRONLY, os.FileMode(h.Mode))
+			if e != nil {
+				return e
+			}
+			_, copyErr := io.Copy(out, tr)
+			closeErr := out.Close()
+			if copyErr != nil {
+				return copyErr
+			}
+			if closeErr != nil {
+				return closeErr
+			}
+		case tar.TypeSymlink:
+			if filepath.IsAbs(h.Linkname) {
+				return errors.New("unsafe archive symlink")
+			}
+			if e = os.MkdirAll(filepath.Dir(p), 0755); e != nil {
+				return e
+			}
+			if e = os.Symlink(h.Linkname, p); e != nil {
+				return e
+			}
+		default:
+			return fmt.Errorf("unsupported archive entry type %d", h.Typeflag)
+		}
+	}
+	return nil
+}
+func extractZip(file, dest string) error {
+	z, err := zip.OpenReader(file)
+	if err != nil {
+		return err
+	}
+	defer z.Close()
+	for _, f := range z.File {
+		name := filepath.Clean(filepath.FromSlash(f.Name))
+		if name == "." || filepath.IsAbs(name) || name == ".." || strings.HasPrefix(name, ".."+string(filepath.Separator)) {
+			return errors.New("unsafe archive path")
+		}
+		p := filepath.Join(dest, name)
+		if !strings.HasPrefix(p, dest+string(filepath.Separator)) {
+			return errors.New("unsafe archive path")
+		}
+		if f.FileInfo().IsDir() {
+			if err = os.MkdirAll(p, 0755); err != nil {
+				return err
+			}
+			continue
+		}
+		if err = os.MkdirAll(filepath.Dir(p), 0755); err != nil {
+			return err
+		}
+		in, e := f.Open()
+		if e != nil {
+			return e
+		}
+		out, e := os.OpenFile(p, os.O_CREATE|os.O_EXCL|os.O_WRONLY, f.Mode())
+		if e != nil {
+			in.Close()
+			return e
+		}
+		_, copyErr := io.Copy(out, in)
+		in.Close()
+		closeErr := out.Close()
+		if copyErr != nil {
+			return copyErr
+		}
+		if closeErr != nil {
+			return closeErr
+		}
+	}
+	return nil
+}

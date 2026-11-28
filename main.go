@@ -1,0 +1,127 @@
+// Copyright 2026 Ayesh LK
+
+package main
+
+import (
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+)
+
+func main() {
+	if err := run(os.Args[1:], os.Stdout, os.Stderr, os.Getenv("PATH")); err != nil {
+		fmt.Fprintln(os.Stderr, "go-dist:", err)
+		os.Exit(1)
+	}
+}
+
+func run(args []string, out, errOut io.Writer, pathEnv string) error {
+	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" || args[0] == "help" {
+		printHelp(out)
+		return nil
+	}
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+		return fmt.Errorf("unsupported operating system %q (supported: linux, darwin)", runtime.GOOS)
+	}
+	switch args[0] {
+	case "install":
+		store, err := newStore()
+		if err != nil {
+			return err
+		}
+		fs := flag.NewFlagSet("install", flag.ContinueOnError)
+		fs.SetOutput(errOut)
+		if err := fs.Parse(args[1:]); err != nil {
+			return err
+		}
+		if fs.NArg() != 1 {
+			return errors.New("usage: go-dist install <version>")
+		}
+		if err := store.install(fs.Arg(0)); err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "Installed Go %s in %s\n", fs.Arg(0), store.versions)
+		return store.pathGuidance(out, pathEnv)
+	case "list":
+		if len(args) != 1 {
+			return errors.New("usage: go-dist list")
+		}
+		store, err := newStore()
+		if err != nil {
+			return err
+		}
+		return store.list(out)
+	case "use":
+		if len(args) != 2 {
+			return errors.New("usage: go-dist use <version>")
+		}
+		store, err := newStore()
+		if err != nil {
+			return err
+		}
+		if err := store.use(args[1]); err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "Using Go %s as the machine-wide default\n", args[1])
+		return store.pathGuidance(out, pathEnv)
+	default:
+		return fmt.Errorf("unknown command %q; run 'go-dist --help' for usage", args[0])
+	}
+}
+
+func printHelp(w io.Writer) {
+	fmt.Fprintln(w, `go-dist manages user-owned Go distributions.
+
+Usage:
+  go-dist <command> [arguments]
+
+Commands:
+  install <version>  Download and install an official Go release
+  list               List managed releases and mark the active default
+  use <version>      Select the default for ordinary go commands
+
+Distributions and activation state are stored in your user config directory
+(typically ~/.config/go-dist on Linux or ~/Library/Application Support/go-dist on macOS).
+Add its bin directory to PATH as shown by the command when prompted.`)
+}
+
+func ensureSupportedArch() error {
+	if runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64" {
+		return fmt.Errorf("unsupported architecture %q (supported: amd64, arm64)", runtime.GOARCH)
+	}
+	return nil
+}
+
+func cleanVersion(s string) (string, error) {
+	s = strings.TrimPrefix(strings.TrimSpace(s), "go")
+	if s == "" || strings.ContainsAny(s, "/\\") || strings.Contains(s, "..") {
+		return "", fmt.Errorf("invalid Go version %q", s)
+	}
+	return s, nil
+}
+
+func pathContains(pathEnv, dir string) bool {
+	for _, p := range filepath.SplitList(pathEnv) {
+		if p != "" {
+			a, _ := filepath.Abs(p)
+			b, _ := filepath.Abs(dir)
+			if a == b {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (s *store) pathGuidance(w io.Writer, pathEnv string) error {
+	if !pathContains(pathEnv, s.bin) {
+		_, err := fmt.Fprintf(w, "Add %s to PATH to use the managed go command and versioned toolchains.\n", s.bin)
+		return err
+	}
+	return nil
+}
