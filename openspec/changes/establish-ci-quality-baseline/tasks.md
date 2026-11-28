@@ -17,8 +17,8 @@
 
 ## 3. Security and workflow maintenance
 
-- [x] 3.1 Add the pinned `govulncheck` job and the separate Go CodeQL workflow. Verify the vulnerability scan reports its outcome and CodeQL uploads results for the configured events. Check that only the CodeQL job receives the scan upload permission.
-- [x] 3.2 Pin every workflow action to a full commit SHA and add weekly GitHub Actions and Go module updates in Dependabot. Verify workflow syntax, the pins and their upstream refs, and GitHub's acceptance of the Dependabot configuration.
+- [x] 3.1 Add the pinned `govulncheck` job and the separate Go CodeQL workflow. Verify the vulnerability scan reports its outcome and CodeQL uploads results for the configured events. Check that only the CodeQL job receives the scan upload permission. (PR evidence: the `govulncheck` job and the CodeQL `Analyze (Go)` job passed on the `pull_request` event only; push and scheduled CodeQL runs are verified in the post-merge follow-up.)
+- [x] 3.2 Pin every workflow action to a full commit SHA and add weekly GitHub Actions and Go module updates in Dependabot. Verify workflow syntax, the pins and their upstream refs, and GitHub's acceptance of the Dependabot configuration. (PR evidence: `actionlint` passed and the pins resolve to the upstream release commits; Dependabot reads its config from the default branch, so its acceptance is verified in the post-merge follow-up.)
 
 ## 4. Integration verification
 
@@ -28,3 +28,5 @@
 ## Workflow follow-up
 
 - After the pull request merges, verify the push-triggered CI run on `master`.
+- Verify CodeQL runs and uploads results on the push to `master` and on the weekly schedule.
+- Verify GitHub accepts `.github/dependabot.yml` on `master` (Dependency graph > Dependabot) and that update PRs are opened for Actions and Go modules.
