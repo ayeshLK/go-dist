@@ -157,6 +157,7 @@ if (cd project && PATH="$managed_bin" GOTOOLCHAIN=path "$managed_bin/go" version
 fi
 
 # Optional: install the newest stable release (not pinned, so only shapes are asserted).
+latest_installed=""
 if [[ "${SMOKE_LATEST:-}" == 1 ]]; then
   latest_output="$("$bin" install latest)"
   echo "$latest_output"
@@ -165,6 +166,7 @@ if [[ "${SMOKE_LATEST:-}" == 1 ]]; then
   if [[ "$resolved" == "$DEFAULT_VERSION" || "$resolved" == "$PROJECT_VERSION" ]]; then
     echo "latest resolved to an already-installed fixture version ($resolved); skipping install assertions"
   else
+    latest_installed="$resolved"
     grep -qF "Installed Go $resolved in " <<<"$latest_output"
     grep -qxF "Using Go $resolved as the machine-wide default (was $DEFAULT_VERSION)" <<<"$latest_output"
     grep -qxF "* go$resolved" <<<"$("$bin" list --offline)"
@@ -184,5 +186,53 @@ if [[ "${SMOKE_LATEST:-}" == 1 ]]; then
     fi
   fi
 fi
+
+# Uninstall. The newer fixture becomes the default so that removing it always
+# exercises the fallback to the older one.
+"$bin" use "$PROJECT_VERSION"
+if [[ -n "$latest_installed" ]]; then
+  # A non-default version is removed without touching the default.
+  out="$("$bin" uninstall "$latest_installed")"
+  echo "$out"
+  [[ "$out" == "Removed Go $latest_installed" ]]
+  ! grep -qF "go$latest_installed" <<<"$("$bin" list --offline)"
+  [[ ! -e "$managed_bin/go$latest_installed" ]]
+  grep -qx "\* go$PROJECT_VERSION" <<<"$("$bin" list --offline)"
+fi
+
+# Removing the default falls back to the remaining version, and `go` keeps working.
+out="$("$bin" uninstall "$PROJECT_VERSION")"
+echo "$out"
+grep -qx "Removed Go $PROJECT_VERSION" <<<"$out"
+grep -qx "Using Go $DEFAULT_VERSION as the machine-wide default (was $PROJECT_VERSION)" <<<"$out"
+remaining="$("$bin" list --offline)"
+grep -qx "\* go$DEFAULT_VERSION" <<<"$remaining"
+! grep -qF "go$PROJECT_VERSION" <<<"$remaining"
+[[ ! -e "$managed_bin/go$PROJECT_VERSION" ]]
+fallback_go="$(GOTOOLCHAIN=path go version)"
+echo "$fallback_go"
+[[ "$fallback_go" == *"go$DEFAULT_VERSION "* ]]
+
+# Uninstalling something that is not installed warns and succeeds.
+absent_err="$work/absent.err"
+absent_out="$("$bin" uninstall "$PROJECT_VERSION" 2>"$absent_err")"
+[[ -z "$absent_out" ]]
+grep -q "is not installed; nothing to remove" "$absent_err"
+
+# Wrong arguments are a usage error.
+if "$bin" uninstall >/dev/null 2>&1; then echo "uninstall with no version should fail" >&2; exit 1; fi
+if "$bin" uninstall "$DEFAULT_VERSION" "$PROJECT_VERSION" >/dev/null 2>&1; then echo "uninstall with two versions should fail" >&2; exit 1; fi
+
+# Removing the last version leaves no default: the machine is back to its state
+# before go-dist installed any Go.
+out="$("$bin" uninstall "$DEFAULT_VERSION")"
+echo "$out"
+grep -qx "Removed Go $DEFAULT_VERSION" <<<"$out"
+grep -qx "No managed Go distributions remain; no default is set" <<<"$out"
+grep -qx "  No managed Go distributions are installed." <<<"$("$bin" list --offline)"
+config_root="$(dirname "$managed_bin")"
+for leftover in "$managed_bin/go" "$managed_bin/go$DEFAULT_VERSION" "$config_root/active" "$config_root/versions/$DEFAULT_VERSION"; do
+  if [[ -e "$leftover" || -L "$leftover" ]]; then echo "still present after uninstall: $leftover" >&2; exit 1; fi
+done
 
 echo "Smoke test passed"
