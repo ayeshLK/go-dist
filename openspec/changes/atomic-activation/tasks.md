@@ -13,8 +13,8 @@
 ## 2. Documentation and smoke coverage
 
 - [x] 2.1 Update the README's description of the links: `bin/go` follows the default through `active`, `bin/go<version>` deliberately does not, all links are relative so the directory can be moved, and switching the default is atomic. Verify the documented layout against a real install.
-- [ ] 2.2 Extend `scripts/smoke.sh` to assert that `bin/go` is the link `../active/bin/go`, that `active` and `bin/go<version>` are relative, that `bin/go` is unchanged across a `use`, and that `go version` runs through the chain, while keeping the existing assertions. Verify the script passes locally and in the CI smoke matrix.
+- [x] 2.2 Extend `scripts/smoke.sh` to assert that `bin/go` is the link `../active/bin/go`, that `active` and `bin/go<version>` are relative, that `bin/go` is unchanged across a `use`, and that `go version` runs through the chain, while keeping the existing assertions. Verify the script passes locally and in the CI smoke matrix.
 
 ## 3. Integration verification
 
-- [ ] 3.1 Push the feature branch and open a pull request targeting `master` with a `feat:` or `fix:` title. Verify all CI jobs pass and record the PR URL in the handoff.
+- [x] 3.1 Push the feature branch and open a pull request targeting `master` with a `feat:` or `fix:` title. Verify all CI jobs pass and record the PR URL in the handoff.
