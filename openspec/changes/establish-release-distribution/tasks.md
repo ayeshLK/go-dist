@@ -17,7 +17,7 @@
 
 - [ ] 3.1 Add `scripts/install.sh` with platform checks, stable-release resolution, manifest signature and signed-version check against the requested tag, exact-archive checksum and Cosign verification against the pinned identity, and atomic replacement. Add `scripts/test-installer-trust.sh`. Verify the test shows a successful install from a local release directory and that a checksum mismatch, a failing Cosign, an unsupported platform, and a validly signed archive and manifest for a different release leave an existing executable unchanged.
 - [ ] 3.2 Add `scripts/uninstall.sh`. Verify it removes only the executable and leaves a managed-distributions directory intact.
-- [ ] 3.3 Document install, upgrade, uninstall, and manual `cosign verify-blob` verification in the README, and add `SECURITY.md` stating the pinned identity and issuer, supported versions, and private vulnerability reporting. Verify the documented commands run as written against a local release directory.
+- [ ] 3.3 Document install, upgrade, uninstall, and manual `cosign verify-blob` verification in the README, and add `SECURITY.md` stating the pinned identity and issuer, supported versions, the single-maintainer approval limitation, and private vulnerability reporting. Verify the documented commands run as written against a local release directory.
 - [ ] 3.4 Let `scripts/smoke.sh` accept a prebuilt binary (`GODIST_BIN`) and keep PR CI using the freshly built binary. Verify PR CI still passes and the script rejects an unusable `GODIST_BIN`.
 - [ ] 3.5 Run the release-build and installer tests in CI as a separate job. Verify the job reports its own result on a pull request.
 
