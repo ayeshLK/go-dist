@@ -62,10 +62,18 @@ func run(args []string, out, errOut io.Writer, pathEnv string) error {
 		if err := fs.Parse(args[1:]); err != nil {
 			return err
 		}
-		if fs.NArg() != 1 {
-			return errors.New("usage: go-dist install <version>")
+		switch fs.NArg() {
+		case 0:
+			cwd, err := os.Getwd()
+			if err != nil {
+				return err
+			}
+			return installProjectCommand(store, cwd, projectEnv{gowork: os.Getenv("GOWORK"), gotoolchain: os.Getenv("GOTOOLCHAIN")}, out, errOut, pathEnv)
+		case 1:
+			return installCommand(store, fs.Arg(0), out, errOut, pathEnv)
+		default:
+			return errors.New("usage: go-dist install [<version>|latest]")
 		}
-		return installCommand(store, fs.Arg(0), out, errOut, pathEnv)
 	case "list":
 		if len(args) != 1 {
 			return errors.New("usage: go-dist list")
@@ -126,6 +134,66 @@ func installCommand(store *store, version string, out, errOut io.Writer, pathEnv
 	return store.pathGuidance(out, pathEnv)
 }
 
+// projectEnv is the environment that affects Go's toolchain selection.
+type projectEnv struct{ gowork, gotoolchain string }
+
+// installProjectCommand installs the toolchain the project in dir requires, as
+// Go's own startup selection would pick it, and never changes the default.
+func installProjectCommand(store *store, dir string, env projectEnv, out, errOut io.Writer, pathEnv string) error {
+	pf, err := findProjectFile(dir, env.gowork)
+	if errors.Is(err, errNoProject) {
+		return errors.New("usage: go-dist install <version>; with no version it must run inside a Go module or workspace, to install the toolchain that project requires")
+	}
+	if err != nil {
+		return err
+	}
+	setting := parseToolchainSetting(env.gotoolchain)
+	base := store.toolchainBase(setting)
+	sel := selectToolchain(pf, base)
+
+	switch sel.Outcome {
+	case outcomeSwitchingOff:
+		return fmt.Errorf("%s has %s and toolchain default, so Go will not switch from %s to Go %s; run 'go-dist install %s' to make it the machine-wide default", pf.Path, sel.Source, base.Describe, sel.Version, sel.Version)
+	case outcomeSatisfied:
+		fmt.Fprintf(out, "Nothing to install: %s (%s)\n", sel.Reason, pf.Path)
+		return nil
+	}
+
+	against := "no Go was found to compare with"
+	if base != nil {
+		against = "compared with " + base.Describe
+	}
+	fmt.Fprintf(out, "This project requires Go %s (%s in %s), %s\n", sel.Version, sel.Source, pf.Path, against)
+
+	res, err := store.provision(sel.Version)
+	if err != nil {
+		return err
+	}
+	switch {
+	case res.Fetched:
+		fmt.Fprintf(out, "Installed Go %s in %s\n", res.Version, store.versions)
+	case res.Linked:
+		fmt.Fprintf(out, "Go %s is already installed; recreated its go%s command\n", res.Version, res.Version)
+	default:
+		fmt.Fprintf(out, "Go %s is already installed\n", res.Version)
+	}
+	if d := store.installedDefault(); d != "" {
+		fmt.Fprintf(out, "The machine-wide default is unchanged (Go %s); Go selects Go %s for this project automatically\n", d, res.Version)
+	} else {
+		fmt.Fprintf(out, "No machine-wide default is set, and none was changed\n")
+	}
+	if setting.Warn != "" {
+		fmt.Fprintf(errOut, "warning: %s, so Go will not select Go %s for this project\n", setting.Warn, res.Version)
+	}
+	if err := store.pathGuidance(out, pathEnv); err != nil {
+		return err
+	}
+	if base == nil {
+		fmt.Fprintf(out, "No go command is available yet; run 'go-dist use %s' to get one\n", res.Version)
+	}
+	return nil
+}
+
 func printHelp(w io.Writer) {
 	fmt.Fprintln(w, `go-dist manages user-owned Go distributions.
 
@@ -135,6 +203,8 @@ Usage:
 Commands:
   install <version>  Download an official Go release and make it the default
                      (use "latest" for the newest stable release)
+  install            Inside a Go module or workspace, install the toolchain the
+                     project requires, without changing the default
   list               List managed releases and mark the active default
   use <version>      Select the default for ordinary go commands
   version            Print the go-dist version

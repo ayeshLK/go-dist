@@ -201,31 +201,40 @@ func (s *store) installedDefault() string {
 	return active
 }
 
-// install downloads and installs a version and makes it the machine-wide
-// default, exactly as use does. An already-installed version returns an error
-// matching errAlreadyInstalled and changes nothing.
-func (s *store) install(version string) (installResult, error) {
+// checkInstallable validates a requested version and the platform, and returns
+// the cleaned version.
+func checkInstallable(version string) (string, error) {
 	if err := ensureSupportedArch(); err != nil {
-		return installResult{}, err
+		return "", err
 	}
 	v, err := cleanVersion(version)
 	if err != nil {
-		return installResult{}, err
+		return "", err
 	}
 	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
-		return installResult{}, fmt.Errorf("unsupported operating system %q", runtime.GOOS)
+		return "", fmt.Errorf("unsupported operating system %q", runtime.GOOS)
 	}
-	if _, err := os.Stat(filepath.Join(s.versions, v, "bin", "go")); err == nil {
-		return installResult{}, &alreadyInstalledError{version: v}
-	}
+	return v, nil
+}
+
+// isInstalled reports whether a version's toolchain is present.
+func (s *store) isInstalled(v string) bool {
+	_, err := os.Stat(filepath.Join(s.versions, v, "bin", "go"))
+	return err == nil
+}
+
+// fetch downloads a version from the official release list, verifies its
+// checksum, and extracts it to versions/<v>. It does not activate anything and
+// the caller must have checked that the version is not installed.
+func (s *store) fetch(v string) error {
 	client := s.client()
 	releases, err := s.releaseList()
 	if err != nil {
-		return installResult{}, err
+		return err
 	}
 	selected := selectArtifact(releases, v, runtime.GOOS, runtime.GOARCH)
 	if selected == nil {
-		return installResult{}, fmt.Errorf("Go %s is unavailable for %s/%s", v, runtime.GOOS, runtime.GOARCH)
+		return fmt.Errorf("Go %s is unavailable for %s/%s", v, runtime.GOOS, runtime.GOARCH)
 	}
 	base := s.downloadBase
 	if base == "" {
@@ -234,32 +243,32 @@ func (s *store) install(version string) (installResult, error) {
 	url := strings.TrimRight(base, "/") + "/" + selected.Filename
 	resp, err := client.Get(url)
 	if err != nil {
-		return installResult{}, fmt.Errorf("download %s: %w", url, err)
+		return fmt.Errorf("download %s: %w", url, err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return installResult{}, fmt.Errorf("download %s: %s", url, resp.Status)
+		return fmt.Errorf("download %s: %s", url, resp.Status)
 	}
 	tmp, err := os.CreateTemp(s.root, "download-*")
 	if err != nil {
-		return installResult{}, err
+		return err
 	}
 	tmpName := tmp.Name()
 	defer os.Remove(tmpName)
 	h := sha256.New()
 	if _, err = io.Copy(io.MultiWriter(tmp, h), resp.Body); err != nil {
 		tmp.Close()
-		return installResult{}, err
+		return err
 	}
 	if err = tmp.Close(); err != nil {
-		return installResult{}, err
+		return err
 	}
 	if !strings.EqualFold(hex.EncodeToString(h.Sum(nil)), selected.SHA256) {
-		return installResult{}, errors.New("download checksum does not match official release metadata")
+		return errors.New("download checksum does not match official release metadata")
 	}
 	stage, err := os.MkdirTemp(s.versions, ".install-*")
 	if err != nil {
-		return installResult{}, err
+		return err
 	}
 	defer os.RemoveAll(stage)
 	if strings.HasSuffix(selected.Filename, ".zip") {
@@ -268,14 +277,31 @@ func (s *store) install(version string) (installResult, error) {
 		err = extractTarGz(tmpName, stage)
 	}
 	if err != nil {
-		return installResult{}, err
+		return err
 	}
 	root := filepath.Join(stage, "go")
 	if st, e := os.Stat(filepath.Join(root, "bin", "go")); e != nil || st.IsDir() {
-		return installResult{}, errors.New("release archive does not contain a Go toolchain")
+		return errors.New("release archive does not contain a Go toolchain")
 	}
 	dest := filepath.Join(s.versions, v)
 	if err = os.Rename(root, dest); err != nil {
+		return err
+	}
+	return nil
+}
+
+// install downloads and installs a version and makes it the machine-wide
+// default, exactly as use does. An already-installed version returns an error
+// matching errAlreadyInstalled and changes nothing.
+func (s *store) install(version string) (installResult, error) {
+	v, err := checkInstallable(version)
+	if err != nil {
+		return installResult{}, err
+	}
+	if s.isInstalled(v) {
+		return installResult{}, &alreadyInstalledError{version: v}
+	}
+	if err := s.fetch(v); err != nil {
 		return installResult{}, err
 	}
 	previous := s.installedDefault()
@@ -284,6 +310,53 @@ func (s *store) install(version string) (installResult, error) {
 		return installResult{}, fmt.Errorf("Go %s was installed but setting it as the default failed, and the default may be partly changed: %w; run 'go-dist use %s' to retry", v, err, v)
 	}
 	return installResult{Version: v, Previous: previous}, nil
+}
+
+// ensureVersionedCommand makes bin/go<v> point at the installed toolchain,
+// recreating it if it is missing or stale, and reports whether it changed it.
+// It never touches the default.
+func (s *store) ensureVersionedCommand(v string) (bool, error) {
+	target := filepath.Join(s.versions, v, "bin", "go")
+	link := filepath.Join(s.bin, "go"+v)
+	if current, err := os.Readlink(link); err == nil && current == target {
+		return false, nil
+	}
+	if err := os.MkdirAll(s.bin, 0755); err != nil {
+		return false, err
+	}
+	if err := replaceSymlink(target, link); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// provisionResult describes what provisioning a version did.
+type provisionResult struct {
+	Version string
+	Fetched bool // the toolchain was downloaded and installed
+	Linked  bool // the go<version> command was created or repaired
+}
+
+// provision makes a version available as a go<version> command without
+// changing the machine-wide default: it downloads the toolchain only if it is
+// not installed, and creates or repairs only bin/go<version>, never the active
+// link or bin/go. Go finds the command through PATH when a project needs it.
+func (s *store) provision(version string) (provisionResult, error) {
+	v, err := checkInstallable(version)
+	if err != nil {
+		return provisionResult{}, err
+	}
+	res := provisionResult{Version: v}
+	if !s.isInstalled(v) {
+		if err := s.fetch(v); err != nil {
+			return provisionResult{}, err
+		}
+		res.Fetched = true
+	}
+	if res.Linked, err = s.ensureVersionedCommand(v); err != nil {
+		return provisionResult{}, fmt.Errorf("Go %s is installed but its go%s command could not be created: %w", v, v, err)
+	}
+	return res, nil
 }
 
 // archiveFor returns the release's installable archive for the platform, if any.
