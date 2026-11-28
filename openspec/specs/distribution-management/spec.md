@@ -47,7 +47,7 @@ The CLI SHALL allow users to install a specified official Go distribution for th
 
 #### Scenario: Installed but activation failed
 - **WHEN** a version is installed but setting it as the machine-wide default fails
-- **THEN** the CLI exits with an error stating that the version is installed, that the default may be partly changed, and that `go-dist use <version>` retries it
+- **THEN** the CLI exits with an error stating that the version is installed, that the default is unchanged, and that `go-dist use <version>` retries it
 
 ### Requirement: List installed and available distributions
 The CLI SHALL list the Go distributions it manages, identify the machine-wide default, and list the stable releases that can be installed for the current platform, as two clearly separated sections. With `--offline` it SHALL show only the installed section and make no network request.
@@ -175,6 +175,31 @@ The CLI SHALL allow users to select an installed Go distribution as the machine-
 #### Scenario: Select a version that is not installed
 - **WHEN** a user selects a version that is not installed through the CLI
 - **THEN** the CLI reports that the version is not installed and leaves the current default unchanged
+
+#### Scenario: Switching the default is all-or-nothing
+- **GIVEN** version 1.25.0 is the default and 1.26.2 is installed
+- **WHEN** switching the default to 1.26.2 fails part of the way
+- **THEN** the default is still 1.25.0, with ordinary `go` commands still running 1.25.0, and the CLI exits with an error
+
+#### Scenario: Switching from an earlier layout keeps go working
+- **GIVEN** the `go` command still points straight at 1.25.0, as an earlier layout left it, the default is missing or names a different version, and 1.26.2 is installed
+- **WHEN** switching the default to 1.26.2 fails
+- **THEN** the `go` command still runs 1.25.0
+
+#### Scenario: A successful switch repairs an earlier layout
+- **GIVEN** the `go` command points straight at 1.25.0 while the default names 1.26.2, and 1.27.4 is installed
+- **WHEN** a user switches the default to 1.27.4
+- **THEN** the default is 1.27.4 and the `go` command runs 1.27.4
+
+#### Scenario: The managed directory can be moved
+- **GIVEN** a default is set
+- **WHEN** the go-dist config directory is moved to another path
+- **THEN** the `go` command and the versioned commands in its `bin` directory still run the same versions
+
+#### Scenario: The go command follows the default
+- **GIVEN** the default is switched from 1.25.0 to 1.26.2
+- **WHEN** a user runs the `go` command
+- **THEN** it runs 1.26.2 without the command itself having been replaced
 
 ### Requirement: Preserve native project toolchain selection
 The CLI SHALL set the machine-wide default without overriding Go's native project-level toolchain selection.
@@ -386,14 +411,14 @@ The CLI SHALL provide `uninstall <version>`, which removes an installed Go distr
 - **THEN** the version and the default are removed, no default is set, the output says no managed Go distributions remain, and a `go` on the user's `PATH` is used again
 
 #### Scenario: Inconsistent default is repaired
-- **GIVEN** the default is recorded as 1.26.2 but the `go` command points at 1.25.0, and both are installed
+- **GIVEN** the default is recorded as 1.26.2 but the `go` command points straight at 1.25.0, as an earlier layout could leave it, and both are installed
 - **WHEN** a user uninstalls 1.25.0
 - **THEN** the `go` command is pointed at 1.26.2 again so the default works, and 1.25.0 is removed
 
 #### Scenario: Fallback cannot be activated
 - **GIVEN** the default is uninstalled while others remain, and activating the fallback fails
 - **WHEN** a user runs `go-dist uninstall` for the default
-- **THEN** the CLI exits with an error, removes nothing, and says the default may be partly changed and that running `uninstall` or `go-dist use` again repairs it
+- **THEN** the CLI exits with an error, removes nothing, leaves the default unchanged, and says that running `go-dist uninstall` again retries it
 
 #### Scenario: Version is not installed
 - **WHEN** a user uninstalls a version that is not installed
