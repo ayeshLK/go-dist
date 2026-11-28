@@ -65,11 +65,7 @@ func run(args []string, out, errOut io.Writer, pathEnv string) error {
 		if fs.NArg() != 1 {
 			return errors.New("usage: go-dist install <version>")
 		}
-		if err := store.install(fs.Arg(0)); err != nil {
-			return err
-		}
-		fmt.Fprintf(out, "Installed Go %s in %s\n", fs.Arg(0), store.versions)
-		return store.pathGuidance(out, pathEnv)
+		return installCommand(store, fs.Arg(0), out, errOut, pathEnv)
 	case "list":
 		if len(args) != 1 {
 			return errors.New("usage: go-dist list")
@@ -97,6 +93,28 @@ func run(args []string, out, errOut io.Writer, pathEnv string) error {
 	}
 }
 
+// installCommand installs a version and makes it the machine-wide default.
+// Installing a version that is already installed is not an error: it warns on
+// errOut, changes nothing, and succeeds, so it stays safe to re-run in scripts.
+func installCommand(store *store, version string, out, errOut io.Writer, pathEnv string) error {
+	res, err := store.install(version)
+	if errors.Is(err, errAlreadyInstalled) {
+		v, _ := cleanVersion(version)
+		fmt.Fprintf(errOut, "warning: Go %s is already installed and the machine-wide default was not changed; run 'go-dist use %s' to make it the default\n", v, v)
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(out, "Installed Go %s in %s\n", res.Version, store.versions)
+	if res.Previous != "" {
+		fmt.Fprintf(out, "Using Go %s as the machine-wide default (was %s)\n", res.Version, res.Previous)
+	} else {
+		fmt.Fprintf(out, "Using Go %s as the machine-wide default\n", res.Version)
+	}
+	return store.pathGuidance(out, pathEnv)
+}
+
 func printHelp(w io.Writer) {
 	fmt.Fprintln(w, `go-dist manages user-owned Go distributions.
 
@@ -104,7 +122,7 @@ Usage:
   go-dist <command> [arguments]
 
 Commands:
-  install <version>  Download and install an official Go release
+  install <version>  Download an official Go release and make it the default
   list               List managed releases and mark the active default
   use <version>      Select the default for ordinary go commands
   version            Print the go-dist version

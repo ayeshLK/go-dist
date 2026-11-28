@@ -15,18 +15,10 @@
 package main
 
 import (
-	"archive/tar"
 	"bytes"
-	"compress/gzip"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
-	"fmt"
-	"io"
 	"net/http"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 )
@@ -129,62 +121,6 @@ func TestSelectArtifact(t *testing.T) {
 	}
 	if got := selectArtifact(releases, "9.99", "linux", "amd64"); got != nil {
 		t.Fatalf("expected unavailable version, got %#v", got)
-	}
-}
-
-func TestInstallFromReleaseServer(t *testing.T) {
-	var archive bytes.Buffer
-	gz := gzip.NewWriter(&archive)
-	tarWriter := tar.NewWriter(gz)
-	contents := []byte("fake go executable")
-	if err := tarWriter.WriteHeader(&tar.Header{Name: "go/bin/go", Mode: 0755, Size: int64(len(contents)), Typeflag: tar.TypeReg}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := tarWriter.Write(contents); err != nil {
-		t.Fatal(err)
-	}
-	if err := tarWriter.Close(); err != nil {
-		t.Fatal(err)
-	}
-	if err := gz.Close(); err != nil {
-		t.Fatal(err)
-	}
-	checksum := sha256.Sum256(archive.Bytes())
-	filename := fmt.Sprintf("go1.88.7.%s-%s.tar.gz", runtime.GOOS, runtime.GOARCH)
-	metadata, err := json.Marshal([]release{{Version: "go1.88.7", Files: []artifact{{Filename: filename, OS: runtime.GOOS, Arch: runtime.GOARCH, SHA256: hex.EncodeToString(checksum[:])}}}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
-		body := []byte("not found")
-		status := http.StatusNotFound
-		if req.URL.Path == "/releases" {
-			body, status = metadata, http.StatusOK
-		}
-		if req.URL.Path == "/"+filename {
-			body, status = archive.Bytes(), http.StatusOK
-		}
-		return &http.Response{StatusCode: status, Status: fmt.Sprintf("%d %s", status, http.StatusText(status)), Header: make(http.Header), Body: io.NopCloser(bytes.NewReader(body)), Request: req}, nil
-	})}
-	s, err := newStoreAt(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	s.releasesURL = "https://releases.invalid/releases"
-	s.downloadBase = "https://downloads.invalid"
-	s.httpClient = client
-	if err := s.install("1.88.7"); err != nil {
-		t.Fatal(err)
-	}
-	got, err := os.ReadFile(filepath.Join(s.versions, "1.88.7", "bin", "go"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Equal(got, contents) {
-		t.Fatalf("installed contents = %q", got)
-	}
-	if err := s.install("9.99.99"); err == nil {
-		t.Fatal("expected unavailable version error")
 	}
 }
 

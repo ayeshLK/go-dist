@@ -136,19 +136,50 @@ type release struct {
 	Files   []artifact
 }
 
-func (s *store) install(version string) error {
+// errAlreadyInstalled is matched with errors.Is when a requested version is
+// already installed. It is not a failure: nothing is changed.
+var errAlreadyInstalled = errors.New("already installed")
+
+type alreadyInstalledError struct{ version string }
+
+func (e *alreadyInstalledError) Error() string        { return "Go " + e.version + " is already installed" }
+func (e *alreadyInstalledError) Is(target error) bool { return target == errAlreadyInstalled }
+
+// installResult describes a successful fresh install that is now the default.
+type installResult struct {
+	Version  string // cleaned version, now the machine-wide default
+	Previous string // the earlier default if it is still installed, otherwise empty
+}
+
+// installedDefault returns the recorded default only if that version is still
+// installed, so a dangling active link is never reported as the previous default.
+func (s *store) installedDefault() string {
+	active := s.active()
+	if active == "" {
+		return ""
+	}
+	if st, err := os.Stat(filepath.Join(s.versions, active, "bin", "go")); err != nil || st.IsDir() {
+		return ""
+	}
+	return active
+}
+
+// install downloads and installs a version and makes it the machine-wide
+// default, exactly as use does. An already-installed version returns an error
+// matching errAlreadyInstalled and changes nothing.
+func (s *store) install(version string) (installResult, error) {
 	if err := ensureSupportedArch(); err != nil {
-		return err
+		return installResult{}, err
 	}
 	v, err := cleanVersion(version)
 	if err != nil {
-		return err
+		return installResult{}, err
 	}
 	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
-		return fmt.Errorf("unsupported operating system %q", runtime.GOOS)
+		return installResult{}, fmt.Errorf("unsupported operating system %q", runtime.GOOS)
 	}
 	if _, err := os.Stat(filepath.Join(s.versions, v, "bin", "go")); err == nil {
-		return fmt.Errorf("Go %s is already installed", v)
+		return installResult{}, &alreadyInstalledError{version: v}
 	}
 	releaseURL := s.releasesURL
 	if releaseURL == "" {
@@ -160,11 +191,11 @@ func (s *store) install(version string) error {
 	}
 	releases, err := fetchReleasesWith(client, releaseURL)
 	if err != nil {
-		return err
+		return installResult{}, err
 	}
 	selected := selectArtifact(releases, v, runtime.GOOS, runtime.GOARCH)
 	if selected == nil {
-		return fmt.Errorf("Go %s is unavailable for %s/%s", v, runtime.GOOS, runtime.GOARCH)
+		return installResult{}, fmt.Errorf("Go %s is unavailable for %s/%s", v, runtime.GOOS, runtime.GOARCH)
 	}
 	base := s.downloadBase
 	if base == "" {
@@ -173,32 +204,32 @@ func (s *store) install(version string) error {
 	url := strings.TrimRight(base, "/") + "/" + selected.Filename
 	resp, err := client.Get(url)
 	if err != nil {
-		return fmt.Errorf("download %s: %w", url, err)
+		return installResult{}, fmt.Errorf("download %s: %w", url, err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("download %s: %s", url, resp.Status)
+		return installResult{}, fmt.Errorf("download %s: %s", url, resp.Status)
 	}
 	tmp, err := os.CreateTemp(s.root, "download-*")
 	if err != nil {
-		return err
+		return installResult{}, err
 	}
 	tmpName := tmp.Name()
 	defer os.Remove(tmpName)
 	h := sha256.New()
 	if _, err = io.Copy(io.MultiWriter(tmp, h), resp.Body); err != nil {
 		tmp.Close()
-		return err
+		return installResult{}, err
 	}
 	if err = tmp.Close(); err != nil {
-		return err
+		return installResult{}, err
 	}
 	if !strings.EqualFold(hex.EncodeToString(h.Sum(nil)), selected.SHA256) {
-		return errors.New("download checksum does not match official release metadata")
+		return installResult{}, errors.New("download checksum does not match official release metadata")
 	}
 	stage, err := os.MkdirTemp(s.versions, ".install-*")
 	if err != nil {
-		return err
+		return installResult{}, err
 	}
 	defer os.RemoveAll(stage)
 	if strings.HasSuffix(selected.Filename, ".zip") {
@@ -207,17 +238,22 @@ func (s *store) install(version string) error {
 		err = extractTarGz(tmpName, stage)
 	}
 	if err != nil {
-		return err
+		return installResult{}, err
 	}
 	root := filepath.Join(stage, "go")
 	if st, e := os.Stat(filepath.Join(root, "bin", "go")); e != nil || st.IsDir() {
-		return errors.New("release archive does not contain a Go toolchain")
+		return installResult{}, errors.New("release archive does not contain a Go toolchain")
 	}
 	dest := filepath.Join(s.versions, v)
 	if err = os.Rename(root, dest); err != nil {
-		return err
+		return installResult{}, err
 	}
-	return nil
+	previous := s.installedDefault()
+	if err = s.use(v); err != nil {
+		// The verified download stays installed; use is idempotent, so retrying repairs any mixed state.
+		return installResult{}, fmt.Errorf("Go %s was installed but setting it as the default failed, and the default may be partly changed: %w; run 'go-dist use %s' to retry", v, err, v)
+	}
+	return installResult{Version: v, Previous: previous}, nil
 }
 
 func selectArtifact(releases []release, version, goos, arch string) *artifact {
