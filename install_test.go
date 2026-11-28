@@ -41,7 +41,7 @@ type feedEntry struct {
 }
 
 // feedStats counts requests to the fake feed.
-type feedStats struct{ listRequests int }
+type feedStats struct{ listRequests, archiveRequests int }
 
 // fakeReleaseStore returns a store whose release metadata and downloads are
 // served in memory for the given stable versions. Each fake toolchain's go
@@ -100,6 +100,7 @@ func fakeFeed(t *testing.T, entries ...feedEntry) (*store, *feedStats) {
 			stats.listRequests++
 			body, status = metadata, http.StatusOK
 		} else if a, ok := archives[req.URL.Path]; ok {
+			stats.archiveRequests++
 			body, status = a, http.StatusOK
 		}
 		return &http.Response{StatusCode: status, Status: fmt.Sprintf("%d %s", status, http.StatusText(status)), Header: make(http.Header), Body: io.NopCloser(bytes.NewReader(body)), Request: req}, nil
@@ -454,6 +455,423 @@ func TestUseLatestIsNotSelectable(t *testing.T) {
 	var out, errOut bytes.Buffer
 	err := run([]string{"use", "latest"}, &out, &errOut, "/usr/bin")
 	if err == nil || !strings.Contains(err.Error(), "latest") || !strings.Contains(err.Error(), "not installed") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestProvisionLeavesTheDefaultAlone(t *testing.T) {
+	s, stats := fakeFeed(t, feedEntry{version: "1.88.6"}, feedEntry{version: "1.88.7"})
+	mustInstall(t, s, "1.88.6") // the default
+	activeBefore, _ := os.Readlink(s.activePath())
+	goBefore, _ := os.Readlink(filepath.Join(s.bin, "go"))
+
+	res, err := s.provision("1.88.7")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Version != "1.88.7" || !res.Fetched || !res.Linked {
+		t.Fatalf("result = %+v", res)
+	}
+	if s.active() != "1.88.6" {
+		t.Fatalf("provisioning changed the default to %q", s.active())
+	}
+	activeAfter, _ := os.Readlink(s.activePath())
+	goAfter, _ := os.Readlink(filepath.Join(s.bin, "go"))
+	if activeBefore != activeAfter || goBefore != goAfter {
+		t.Fatalf("active or bin/go moved: %q -> %q, %q -> %q", activeBefore, activeAfter, goBefore, goAfter)
+	}
+	// The versioned command resolves to the new toolchain; the plain one still to the old.
+	if b, err := os.ReadFile(filepath.Join(s.bin, "go1.88.7")); err != nil || string(b) != "fake go 1.88.7" {
+		t.Fatalf("go1.88.7 = %q, %v", b, err)
+	}
+	if b, err := os.ReadFile(filepath.Join(s.bin, "go")); err != nil || string(b) != "fake go 1.88.6" {
+		t.Fatalf("go = %q, %v", b, err)
+	}
+	if stats.archiveRequests != 2 {
+		t.Fatalf("archives downloaded = %d, want 2", stats.archiveRequests)
+	}
+}
+
+func TestProvisionWithNoDefaultSetsNone(t *testing.T) {
+	s := fakeReleaseStore(t, "1.88.7")
+	if _, err := s.provision("1.88.7"); err != nil {
+		t.Fatal(err)
+	}
+	if s.active() != "" {
+		t.Fatalf("a default appeared: %q", s.active())
+	}
+	if _, err := os.Lstat(filepath.Join(s.bin, "go")); !os.IsNotExist(err) {
+		t.Fatalf("bin/go must not exist, err = %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(s.bin, "go1.88.7")); err != nil {
+		t.Fatalf("go1.88.7 missing: %v", err)
+	}
+}
+
+func TestProvisionRepairsMissingCommandWithoutDownloading(t *testing.T) {
+	s, stats := fakeFeed(t, feedEntry{version: "1.88.7"})
+	mustInstall(t, s, "1.88.7")
+	link := filepath.Join(s.bin, "go1.88.7")
+
+	// Already correct: nothing to do, nothing downloaded.
+	res, err := s.provision("1.88.7")
+	if err != nil || res.Fetched || res.Linked {
+		t.Fatalf("no-op provision: %+v, %v", res, err)
+	}
+	// Missing command is recreated.
+	if err := os.Remove(link); err != nil {
+		t.Fatal(err)
+	}
+	res, err = s.provision("1.88.7")
+	if err != nil || res.Fetched || !res.Linked {
+		t.Fatalf("repair provision: %+v, %v", res, err)
+	}
+	if b, err := os.ReadFile(link); err != nil || string(b) != "fake go 1.88.7" {
+		t.Fatalf("repaired command = %q, %v", b, err)
+	}
+	// A stale command pointing elsewhere is repaired too.
+	if err := os.Remove(link); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(s.versions, "9.9.9", "bin", "go"), link); err != nil {
+		t.Fatal(err)
+	}
+	if res, err = s.provision("1.88.7"); err != nil || !res.Linked {
+		t.Fatalf("stale provision: %+v, %v", res, err)
+	}
+	if b, err := os.ReadFile(link); err != nil || string(b) != "fake go 1.88.7" {
+		t.Fatalf("repaired command = %q, %v", b, err)
+	}
+	if stats.archiveRequests != 1 {
+		t.Fatalf("archives downloaded = %d, want 1", stats.archiveRequests)
+	}
+}
+
+func TestProvisionUnavailableVersionChangesNothing(t *testing.T) {
+	s := fakeReleaseStore(t, "1.88.7")
+	mustInstall(t, s, "1.88.7")
+	if _, err := s.provision("9.99.99"); err == nil || !strings.Contains(err.Error(), "unavailable") {
+		t.Fatalf("err = %v, want an unavailable-version error", err)
+	}
+	if _, err := os.Lstat(filepath.Join(s.bin, "go9.99.99")); !os.IsNotExist(err) {
+		t.Fatalf("a command appeared for an unavailable version: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(s.versions, "9.99.99")); !os.IsNotExist(err) {
+		t.Fatalf("a directory appeared for an unavailable version: %v", err)
+	}
+	if s.active() != "1.88.7" {
+		t.Fatalf("default = %q", s.active())
+	}
+}
+
+// projectDir creates a module directory with the given go.mod content.
+func projectDir(t *testing.T, gomod string) string {
+	t.Helper()
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "go.mod"), gomod)
+	return dir
+}
+
+func runProject(t *testing.T, s *store, dir string, env projectEnv, pathEnv string) (stdout, stderr string, err error) {
+	t.Helper()
+	var out, errOut bytes.Buffer
+	err = installProjectCommand(s, dir, env, &out, &errOut, pathEnv)
+	return out.String(), errOut.String(), err
+}
+
+func requireContains(t *testing.T, label, text string, wants ...string) {
+	t.Helper()
+	for _, want := range wants {
+		if !strings.Contains(text, want) {
+			t.Errorf("%s %q does not contain %q", label, text, want)
+		}
+	}
+}
+
+func TestProjectInstallToolchainLineNewerThanDefault(t *testing.T) {
+	s, stats := fakeFeed(t, feedEntry{version: "1.88.6"}, feedEntry{version: "1.88.7"})
+	mustInstall(t, s, "1.88.6")
+	dir := projectDir(t, "module x\n\ngo 1.88.0\ntoolchain go1.88.7\n")
+	out, errOut, err := runProject(t, s, dir, projectEnv{}, s.bin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireContains(t, "stdout", out,
+		"This project requires Go 1.88.7 (toolchain line go1.88.7 in ", "compared with Go 1.88.6 (go-dist default)",
+		"Installed Go 1.88.7 in "+s.versions, "The machine-wide default is unchanged (Go 1.88.6)")
+	if errOut != "" || s.active() != "1.88.6" || stats.archiveRequests != 2 {
+		t.Fatalf("stderr = %q, active = %q, downloads = %d", errOut, s.active(), stats.archiveRequests)
+	}
+	if b, err := os.ReadFile(filepath.Join(s.bin, "go1.88.7")); err != nil || string(b) != "fake go 1.88.7" {
+		t.Fatalf("go1.88.7 = %q, %v", b, err)
+	}
+}
+
+func TestProjectInstallGoLineNewerThanDefault(t *testing.T) {
+	s, _ := fakeFeed(t, feedEntry{version: "1.88.6"}, feedEntry{version: "1.89.0"})
+	mustInstall(t, s, "1.88.6")
+	out, _, err := runProject(t, s, projectDir(t, "module x\n\ngo 1.89\n"), projectEnv{}, s.bin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireContains(t, "stdout", out, "requires Go 1.89.0 (go line 1.89 (go1.89.0)", "Installed Go 1.89.0")
+	if s.active() != "1.88.6" {
+		t.Fatalf("default = %q", s.active())
+	}
+}
+
+func TestProjectInstallIgnoresToolchainLineOlderThanDefault(t *testing.T) {
+	s, _ := fakeFeed(t, feedEntry{version: "1.88.6"}, feedEntry{version: "1.89.1"})
+	mustInstall(t, s, "1.88.6")
+	out, _, err := runProject(t, s, projectDir(t, "module x\n\ngo 1.89.1\ntoolchain go1.22.0\n"), projectEnv{}, s.bin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireContains(t, "stdout", out, "requires Go 1.89.1 (go line 1.89.1", "Installed Go 1.89.1")
+}
+
+func TestProjectInstallToolchainBetweenDefaultAndGoLine(t *testing.T) {
+	s, _ := fakeFeed(t, feedEntry{version: "1.88.6"}, feedEntry{version: "1.89.0"}, feedEntry{version: "1.90.1"})
+	mustInstall(t, s, "1.88.6")
+	out, _, err := runProject(t, s, projectDir(t, "module x\n\ngo 1.90.1\ntoolchain go1.89.0\n"), projectEnv{}, s.bin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireContains(t, "stdout", out, "requires Go 1.90.1 (go line 1.90.1", "Installed Go 1.90.1")
+	if _, err := os.Lstat(filepath.Join(s.bin, "go1.89.0")); !os.IsNotExist(err) {
+		t.Fatal("the toolchain line's version must not be installed when the go line is newer")
+	}
+}
+
+func TestProjectInstallWorkspaceTakesPrecedence(t *testing.T) {
+	s, _ := fakeFeed(t, feedEntry{version: "1.88.6"}, feedEntry{version: "1.89.1"})
+	mustInstall(t, s, "1.88.6")
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, "go.work"), "go 1.89.1\n\nuse ./app\n")
+	writeFile(t, filepath.Join(root, "app", "go.mod"), "module app\n\ngo 1.21\n")
+	app := filepath.Join(root, "app")
+
+	out, _, err := runProject(t, s, app, projectEnv{}, s.bin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireContains(t, "workspace stdout", out, "requires Go 1.89.1", "go.work")
+
+	// With GOWORK=off the module's own lines apply, and the default satisfies them.
+	s2, stats2 := fakeFeed(t, feedEntry{version: "1.88.6"})
+	mustInstall(t, s2, "1.88.6")
+	out, _, err = runProject(t, s2, app, projectEnv{gowork: "off"}, s2.bin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireContains(t, "GOWORK=off stdout", out, "Nothing to install")
+	if stats2.archiveRequests != 1 {
+		t.Fatalf("GOWORK=off downloaded something: %d", stats2.archiveRequests)
+	}
+}
+
+func TestProjectInstallSatisfiedByDefault(t *testing.T) {
+	s, stats := fakeFeed(t, feedEntry{version: "1.88.6"})
+	mustInstall(t, s, "1.88.6")
+	out, errOut, err := runProject(t, s, projectDir(t, "module x\n\ngo 1.21\ntoolchain go1.22.0\n"), projectEnv{}, s.bin)
+	if err != nil {
+		t.Fatalf("a satisfied project must succeed, got %v", err)
+	}
+	requireContains(t, "stdout", out, "Nothing to install", "Go 1.88.6 (go-dist default) is at least that new")
+	if errOut != "" || stats.archiveRequests != 1 {
+		t.Fatalf("stderr = %q, downloads = %d", errOut, stats.archiveRequests)
+	}
+}
+
+func TestProjectInstallAlreadyInstalledRepairsCommand(t *testing.T) {
+	s, stats := fakeFeed(t, feedEntry{version: "1.88.6"}, feedEntry{version: "1.88.7"})
+	mustInstall(t, s, "1.88.7")
+	mustInstall(t, s, "1.88.6") // default is 1.88.6
+	if err := os.Remove(filepath.Join(s.bin, "go1.88.7")); err != nil {
+		t.Fatal(err)
+	}
+	dir := projectDir(t, "module x\n\ngo 1.88.0\ntoolchain go1.88.7\n")
+	out, _, err := runProject(t, s, dir, projectEnv{}, s.bin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireContains(t, "stdout", out, "Go 1.88.7 is already installed; recreated its go1.88.7 command", "The machine-wide default is unchanged (Go 1.88.6)")
+	if stats.archiveRequests != 2 || s.active() != "1.88.6" {
+		t.Fatalf("downloads = %d, active = %q", stats.archiveRequests, s.active())
+	}
+	// A second run changes nothing and says only that it is installed.
+	out, _, err = runProject(t, s, dir, projectEnv{}, s.bin)
+	if err != nil || !strings.Contains(out, "Go 1.88.7 is already installed\n") || strings.Contains(out, "recreated") {
+		t.Fatalf("second run: %q, %v", out, err)
+	}
+}
+
+func TestProjectInstallPrereleaseRequirement(t *testing.T) {
+	s, _ := fakeFeed(t, feedEntry{version: "1.88.6"}, feedEntry{version: "1.89rc1", prerelease: true})
+	mustInstall(t, s, "1.88.6")
+	out, _, err := runProject(t, s, projectDir(t, "module x\n\ngo 1.21\ntoolchain go1.89rc1\n"), projectEnv{}, s.bin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireContains(t, "stdout", out, "requires Go 1.89rc1", "Installed Go 1.89rc1")
+	if b, err := os.ReadFile(filepath.Join(s.bin, "go1.89rc1")); err != nil || string(b) != "fake go 1.89rc1" {
+		t.Fatalf("go1.89rc1 = %q, %v", b, err)
+	}
+}
+
+func TestProjectInstallToolchainDefaultBlocksSwitching(t *testing.T) {
+	s, stats := fakeFeed(t, feedEntry{version: "1.88.6"}, feedEntry{version: "1.89.0"})
+	mustInstall(t, s, "1.88.6")
+	_, _, err := runProject(t, s, projectDir(t, "module x\n\ngo 1.89\ntoolchain default\n"), projectEnv{}, s.bin)
+	if err == nil {
+		t.Fatal("expected an error")
+	}
+	requireContains(t, "error", err.Error(), "Go will not switch", "toolchain default", "go-dist install 1.89.0")
+	if stats.archiveRequests != 1 || s.active() != "1.88.6" {
+		t.Fatalf("downloads = %d, active = %q", stats.archiveRequests, s.active())
+	}
+}
+
+func TestProjectInstallBaseFallsBackToGoOnPath(t *testing.T) {
+	// No go-dist default, and the go on PATH satisfies the project: nothing is installed.
+	s, stats := fakeFeed(t, feedEntry{version: "1.89.1"})
+	stubGoOnPath(t, "1.90.0", true)
+	out, _, err := runProject(t, s, projectDir(t, "module x\n\ngo 1.89.1\n"), projectEnv{}, s.bin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireContains(t, "stdout", out, "Nothing to install", "Go 1.90.0 (found on PATH)")
+	if stats.archiveRequests != 0 {
+		t.Fatalf("downloaded %d archives", stats.archiveRequests)
+	}
+
+	// A go on PATH that is too old: install the toolchain, no default is set, no `use` advice.
+	stubGoOnPath(t, "1.80.0", true)
+	out, _, err = runProject(t, s, projectDir(t, "module x\n\ngo 1.89.1\n"), projectEnv{}, s.bin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireContains(t, "stdout", out, "compared with Go 1.80.0 (found on PATH)", "Installed Go 1.89.1", "No machine-wide default is set, and none was changed")
+	if strings.Contains(out, "go-dist use") || s.active() != "" {
+		t.Fatalf("stdout = %q, active = %q", out, s.active())
+	}
+}
+
+func TestProjectInstallWithNoGoAtAll(t *testing.T) {
+	s, _ := fakeFeed(t, feedEntry{version: "1.89.1"})
+	stubGoOnPath(t, "", false)
+	out, _, err := runProject(t, s, projectDir(t, "module x\n\ngo 1.89.1\n"), projectEnv{}, s.bin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireContains(t, "stdout", out, "no Go was found to compare with", "Installed Go 1.89.1", "run 'go-dist use 1.89.1' to get one")
+	if s.active() != "" {
+		t.Fatalf("a default appeared: %q", s.active())
+	}
+}
+
+func TestProjectInstallPathGuidance(t *testing.T) {
+	s, _ := fakeFeed(t, feedEntry{version: "1.88.6"}, feedEntry{version: "1.89.1"})
+	mustInstall(t, s, "1.88.6")
+	dir := projectDir(t, "module x\n\ngo 1.89.1\n")
+	out, _, err := runProject(t, s, dir, projectEnv{}, "/usr/bin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireContains(t, "stdout", out, "Add "+s.bin+" to PATH")
+	// Already installed, still guided: Go finds the toolchain only through PATH.
+	out, _, err = runProject(t, s, dir, projectEnv{}, "/usr/bin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireContains(t, "second stdout", out, "Add "+s.bin+" to PATH")
+	out, _, err = runProject(t, s, dir, projectEnv{}, s.bin)
+	if err != nil || strings.Contains(out, "to PATH") {
+		t.Fatalf("no guidance expected when bin is on PATH: %q, %v", out, err)
+	}
+}
+
+func TestProjectInstallGOTOOLCHAINWarnings(t *testing.T) {
+	for _, c := range []struct {
+		value    string
+		wantWarn bool
+	}{
+		{"", false}, {"auto", false}, {"path", false}, {"local+auto", false}, {"local+path", false},
+		{"local", true}, {"go1.29.1", true},
+	} {
+		s, _ := fakeFeed(t, feedEntry{version: "1.88.6"}, feedEntry{version: "1.89.1"})
+		mustInstall(t, s, "1.88.6")
+		out, errOut, err := runProject(t, s, projectDir(t, "module x\n\ngo 1.89.1\n"), projectEnv{gotoolchain: c.value}, s.bin)
+		if err != nil {
+			t.Fatalf("GOTOOLCHAIN=%q: %v", c.value, err)
+		}
+		if !strings.Contains(out, "Installed Go 1.89.1") {
+			t.Errorf("GOTOOLCHAIN=%q must still install: %q", c.value, out)
+		}
+		if got := strings.Contains(errOut, "warning:"); got != c.wantWarn {
+			t.Errorf("GOTOOLCHAIN=%q: warning=%v, want %v (%q)", c.value, got, c.wantWarn, errOut)
+		}
+		if c.wantWarn {
+			requireContains(t, "warning", errOut, "GOTOOLCHAIN="+c.value, "Go will not select Go 1.89.1")
+		}
+	}
+}
+
+func TestProjectInstallGOTOOLCHAINStartingToolchainIsTheBase(t *testing.T) {
+	// The default is 1.88.6, which would satisfy go 1.25.0, but Go starts from go1.22.0 here.
+	s, _ := fakeFeed(t, feedEntry{version: "1.88.6"}, feedEntry{version: "1.25.0"})
+	mustInstall(t, s, "1.88.6")
+	dir := projectDir(t, "module x\n\ngo 1.25.0\n")
+	out, errOut, err := runProject(t, s, dir, projectEnv{gotoolchain: "go1.22.0+path"}, s.bin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireContains(t, "stdout", out, "compared with Go 1.22.0 (GOTOOLCHAIN=go1.22.0+path)", "Installed Go 1.25.0")
+	if errOut != "" {
+		t.Fatalf("no warning expected for <name>+path: %q", errOut)
+	}
+}
+
+func TestProjectInstallInvalidToolchainLine(t *testing.T) {
+	s, stats := fakeFeed(t, feedEntry{version: "1.88.6"})
+	mustInstall(t, s, "1.88.6")
+	_, _, err := runProject(t, s, projectDir(t, "module x\n\ngo 1.21\ntoolchain local\n"), projectEnv{}, s.bin)
+	if err == nil || !strings.Contains(err.Error(), `invalid toolchain "local"`) {
+		t.Fatalf("err = %v", err)
+	}
+	if stats.archiveRequests != 1 {
+		t.Fatalf("downloads = %d", stats.archiveRequests)
+	}
+}
+
+func TestProjectInstallOutsideAnyProject(t *testing.T) {
+	s, _ := fakeFeed(t, feedEntry{version: "1.88.6"})
+	_, _, err := runProject(t, s, t.TempDir(), projectEnv{gowork: "off"}, s.bin)
+	if err == nil {
+		t.Fatal("expected an error")
+	}
+	requireContains(t, "error", err.Error(), "usage: go-dist install <version>", "Go module or workspace")
+}
+
+func TestProjectInstallUnavailableVersionChangesNothing(t *testing.T) {
+	s, _ := fakeFeed(t, feedEntry{version: "1.88.6"})
+	mustInstall(t, s, "1.88.6")
+	_, _, err := runProject(t, s, projectDir(t, "module x\n\ngo 1.21\ntoolchain go1.99.9\n"), projectEnv{}, s.bin)
+	if err == nil || !strings.Contains(err.Error(), "unavailable") {
+		t.Fatalf("err = %v", err)
+	}
+	if _, statErr := os.Lstat(filepath.Join(s.bin, "go1.99.9")); !os.IsNotExist(statErr) || s.active() != "1.88.6" {
+		t.Fatalf("state changed: %v, active = %q", statErr, s.active())
+	}
+}
+
+func TestInstallRejectsTooManyArguments(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", home+"/config")
+	var out, errOut bytes.Buffer
+	err := run([]string{"install", "1.2.3", "1.2.4"}, &out, &errOut, "/usr/bin")
+	if err == nil || !strings.Contains(err.Error(), "usage: go-dist install") {
 		t.Fatalf("err = %v", err)
 	}
 }

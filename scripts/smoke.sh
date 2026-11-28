@@ -68,35 +68,12 @@ echo "$install_output"
 grep -qx "Using Go $DEFAULT_VERSION as the machine-wide default" <<<"$install_output"
 grep -qx "\* go$DEFAULT_VERSION" <<<"$("$bin" list)"
 
-# A second install replaces the default and names the previous one.
-install_output="$("$bin" install "$PROJECT_VERSION")"
-echo "$install_output"
-grep -qx "Using Go $PROJECT_VERSION as the machine-wide default (was $DEFAULT_VERSION)" <<<"$install_output"
-grep -qx "\* go$PROJECT_VERSION" <<<"$("$bin" list)"
-
-# use switches between installed versions.
-"$bin" use "$DEFAULT_VERSION"
-
-# Re-installing warns on stderr, succeeds, and leaves the default unchanged.
-reinstall_stdout="$("$bin" install "$PROJECT_VERSION" 2>"$work/reinstall.err")"
-[[ -z "$reinstall_stdout" ]]
-grep -q "already installed" "$work/reinstall.err"
-grep -q "go-dist use $PROJECT_VERSION" "$work/reinstall.err"
-
-list_output="$("$bin" list)"
-echo "$list_output"
-grep -qx "  go$PROJECT_VERSION" <<<"$list_output"
-grep -qx "\* go$DEFAULT_VERSION" <<<"$list_output"
-
 export PATH="$managed_bin:$PATH"
 [[ "$(command -v go)" == "$managed_bin/go" ]]
-[[ "$(command -v "go$PROJECT_VERSION")" == "$managed_bin/go$PROJECT_VERSION" ]]
 
-# Scope GOTOOLCHAIN=path to the assertions so downloads cannot mask failures.
-default_output="$(GOTOOLCHAIN=path go version)"
-echo "$default_output"
-[[ "$default_output" == *"go$DEFAULT_VERSION "* ]]
-
+# Project mode: `go-dist install` with no version provisions the toolchain a
+# project requires without changing the default. The project needs a newer
+# toolchain than the default, so Go will switch to it.
 mkdir project
 cat > project/go.mod <<MOD
 module example.com/toolchain-check
@@ -104,10 +81,48 @@ module example.com/toolchain-check
 go $DEFAULT_VERSION
 toolchain go$PROJECT_VERSION
 MOD
+project_install_output="$(cd project && "$bin" install)"
+echo "$project_install_output"
+grep -q "This project requires Go $PROJECT_VERSION (toolchain line go$PROJECT_VERSION in " <<<"$project_install_output"
+grep -q "compared with Go $DEFAULT_VERSION (go-dist default)" <<<"$project_install_output"
+grep -qx "Installed Go $PROJECT_VERSION in .*" <<<"$project_install_output"
+list_output="$("$bin" list)"
+echo "$list_output"
+grep -qx "\* go$DEFAULT_VERSION" <<<"$list_output"      # the default did not move
+grep -qx "  go$PROJECT_VERSION" <<<"$list_output"
+[[ "$(command -v "go$PROJECT_VERSION")" == "$managed_bin/go$PROJECT_VERSION" ]]
 
+# Native Go, not go-dist, now selects it: the project version inside the
+# project, the default outside. GOTOOLCHAIN=path stops a download from masking a miss.
+default_output="$(GOTOOLCHAIN=path go version)"
+echo "$default_output"
+[[ "$default_output" == *"go$DEFAULT_VERSION "* ]]
 project_output="$(cd project && GOTOOLCHAIN=path go version)"
 echo "$project_output"
 [[ "$project_output" == *"go$PROJECT_VERSION "* ]]
+
+# Re-running is safe: nothing is downloaded and the default is unchanged.
+again_output="$(cd project && "$bin" install)"
+grep -qx "Go $PROJECT_VERSION is already installed" <<<"$again_output"
+grep -qx "\* go$DEFAULT_VERSION" <<<"$("$bin" list)"
+
+# A project the default already satisfies installs nothing.
+mkdir satisfied
+printf 'module example.com/satisfied\n\ngo %s\n' "$DEFAULT_VERSION" > satisfied/go.mod
+satisfied_output="$(cd satisfied && "$bin" install)"
+grep -q "^Nothing to install: " <<<"$satisfied_output"
+
+# use switches between installed versions.
+"$bin" use "$PROJECT_VERSION"
+grep -qx "\* go$PROJECT_VERSION" <<<"$("$bin" list)"
+"$bin" use "$DEFAULT_VERSION"
+
+# Re-installing by name warns on stderr, succeeds, and leaves the default unchanged.
+reinstall_stdout="$("$bin" install "$PROJECT_VERSION" 2>"$work/reinstall.err")"
+[[ -z "$reinstall_stdout" ]]
+grep -q "already installed" "$work/reinstall.err"
+grep -q "go-dist use $PROJECT_VERSION" "$work/reinstall.err"
+grep -qx "\* go$DEFAULT_VERSION" <<<"$("$bin" list)"
 
 # Negative check: without the managed versioned command, selection must fail.
 rm "$managed_bin/go$PROJECT_VERSION"
@@ -127,6 +142,7 @@ if [[ "${SMOKE_LATEST:-}" == 1 ]]; then
     echo "latest resolved to an already-installed fixture version ($resolved); skipping install assertions"
   else
     grep -qF "Installed Go $resolved in " <<<"$latest_output"
+    grep -qxF "Using Go $resolved as the machine-wide default (was $DEFAULT_VERSION)" <<<"$latest_output"
     grep -qxF "* go$resolved" <<<"$("$bin" list)"
     latest_go="$(GOTOOLCHAIN=path go version)"
     echo "$latest_go"
