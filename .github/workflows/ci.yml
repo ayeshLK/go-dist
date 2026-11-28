@@ -1,0 +1,73 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.2'
+          cache: false
+
+      - name: Run unit tests
+        run: go test ./...
+
+      - name: Build CLI
+        run: go build -o "$RUNNER_TEMP/go-dist" .
+
+      - name: Install two Go releases
+        run: |
+          "$RUNNER_TEMP/go-dist" install 1.25.0
+          "$RUNNER_TEMP/go-dist" install 1.26.2
+
+      - name: Select the default and expose managed commands
+        run: |
+          "$RUNNER_TEMP/go-dist" use 1.26.2
+          "$RUNNER_TEMP/go-dist" use 1.25.0
+          "$RUNNER_TEMP/go-dist" list
+
+      - name: Add manager commands to PATH
+        shell: bash
+        run: |
+          if [[ "$RUNNER_OS" == "macOS" ]]; then
+            echo "$HOME/Library/Application Support/go-dist/bin" >> "$GITHUB_PATH"
+          else
+            echo "$HOME/.config/go-dist/bin" >> "$GITHUB_PATH"
+          fi
+
+      - name: Verify default and project toolchain selection
+        shell: bash
+        run: |
+          default_output="$(go version)"
+          echo "$default_output"
+          [[ "$default_output" == *"go1.25.0"* ]]
+
+          mkdir toolchain-check
+          cd toolchain-check
+          cat > go.mod <<'EOF'
+          module example.com/toolchain-check
+
+          go 1.25.0
+          toolchain go1.26.2
+          EOF
+
+          project_output="$(go version)"
+          echo "$project_output"
+          [[ "$project_output" == *"go1.26.2"* ]]
