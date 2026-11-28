@@ -18,8 +18,8 @@
 ## 3. Documentation and smoke coverage
 
 - [x] 3.1 Update the README and help text to describe the two sections, the `(latest)` marker, that `list` uses the network for the Available section, that it degrades to Installed alone when go.dev cannot be reached, and the `--offline` flag. Verify the documented output against a smoke run.
-- [ ] 3.2 Update `scripts/smoke.sh` to use `list --offline` for its installed-version assertions, whose lines keep their exact shape, and to make one full `list` call that asserts both section headers appear and that installed versions are not repeated under Available. Verify the script passes locally and in the CI smoke matrix.
+- [x] 3.2 Update `scripts/smoke.sh` to use `list --offline` for its installed-version assertions, whose lines keep their exact shape, and to make one full `list` call that asserts both section headers appear and that installed versions are not repeated under Available. Verify the script passes locally and in the CI smoke matrix.
 
 ## 4. Integration verification
 
-- [ ] 4.1 Push the feature branch and open a pull request targeting `master` with a `feat:` title. Verify all CI jobs pass and record the PR URL in the handoff.
+- [x] 4.1 Push the feature branch and open a pull request targeting `master` with a `feat:` title. Verify all CI jobs pass and record the PR URL in the handoff.
