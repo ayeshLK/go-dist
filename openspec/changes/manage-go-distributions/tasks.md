@@ -14,10 +14,10 @@
 ## 3. Activate the machine-wide default
 
 - [x] 3.1 Implement `go-dist use <version>` by atomically updating the manager-owned active target and expose version-named toolchain commands for installed releases; verify switching and rollback behavior with filesystem tests.
-- [ ] 3.2 Add PATH setup guidance when the manager bin directory is not on `PATH`; verify the guidance works in a clean Linux and macOS shell without modifying system Go installations.
-- [ ] 3.3 Verify that a project using Go's native toolchain selection continues to select its project toolchain while an ordinary command outside that project uses the selected default.
+- [x] 3.2 Add PATH setup guidance when the manager bin directory is not on `PATH`; verify the guidance works in a clean Linux and macOS shell without modifying system Go installations.
+- [x] 3.3 Verify that a project using Go's native toolchain selection continues to select its project toolchain while an ordinary command outside that project uses the selected default.
 - [x] 3.4 Document machine-wide activation, PATH setup, and interaction with `go.mod`, `go.work`, and `GOTOOLCHAIN`; verify the documented workflow in a clean user environment.
 
 ## 4. Cross-platform integration
 
-- [ ] 4.1 Run the CLI install/list/use workflow on supported Linux and macOS environments and verify that each reports and runs the selected Go version.
+- [x] 4.1 Run the CLI install/list/use workflow on supported Linux and macOS environments and verify that each reports and runs the selected Go version.
