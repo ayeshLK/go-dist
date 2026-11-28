@@ -14,15 +14,15 @@
 
 ### Install calls the same activation as `use`
 
-After a successful extraction, `install` calls `store.use(version)` so there is one definition of "make this the default". It reads `store.active()` first and passes the previous version to the message: `Using Go X as the machine-wide default` with ` (was Y)` when a different default existed. The existing PATH guidance is printed afterward.
+After a successful extraction, `install` calls `store.use(version)` so there is one definition of "make this the default". It reads `store.active()` first and names the previous version only when that directory still exists under `versions/`, so a dangling `active` link is ignored rather than reported: `Using Go X as the machine-wide default` with ` (was Y)` when a different, installed default existed. Progress and results go to stdout, the already-installed warning to stderr. Because activation reuses `use`, a fresh install also creates `go<ver>` (issue #13). The existing PATH guidance is printed afterward.
 
 ### Already installed is a typed, non-fatal outcome
 
-`store.install` returns a sentinel error (`errAlreadyInstalled`) instead of a formatted string, and `main.go` handles it with a warning on stderr and a nil result. Keeping the sentinel in the store keeps the unit tests able to assert the condition, and keeps the exit-code policy in one place. The default is not touched on this path. Exit 0 keeps provisioning scripts idempotent; the alternative, a non-zero exit, would break `set -e` pipelines for a case that changed nothing.
+`store.install` returns a sentinel error (`errAlreadyInstalled`) instead of a formatted string, and `main.go` handles it with a warning on stderr and a nil result. Keeping the sentinel in the store keeps the unit tests able to assert the condition, and keeps the exit-code policy in one place. The default is not touched on this path. Exit 0 keeps provisioning scripts idempotent; the alternative, a non-zero exit, would break `set -e` pipelines for a case that changed nothing. The contract is deliberately explicit rather than "install always activates": a fresh install means the version is the default, but exit 0 from a re-run does not, and the spec and README say so. Re-activating on re-install was considered, since it would make the end state always "X is the default"; it was rejected because re-running `install` should never change state, and `use` is the single explicit switch.
 
 ### Activation failure after a good download is reported, not rolled back
 
-The extracted version is valid and verified, so it stays installed. The error is `Go X was installed but could not be set as the default: <cause>`. Running `go-dist use X` retries only the activation. Rolling back would throw away a verified download for a local link failure.
+The extracted version is valid and verified, so it stays installed. `store.use` updates `active`, `bin/go`, and `bin/go<ver>` as separate steps, so a failure midway can leave the default partly changed; the message therefore must not claim it is unchanged. The error is `Go X was installed but setting it as the default failed, and the default may be partly changed: <cause>; run 'go-dist use X' to retry`. Each link is replaced atomically and idempotently, so re-running `use X` fully repairs any mixed state. Making `use` all-or-nothing is tracked in issue #14 and is not required here. Rolling back would throw away a verified download for a local link failure.
 
 ### No opt-out flag
 

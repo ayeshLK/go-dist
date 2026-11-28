@@ -6,8 +6,9 @@
 
 ## 1. Activate on install
 
-- [ ] 1.1 Make `install` set the new version as the default using the same activation as `use`, report the previous default, return a sentinel for an already-installed version that `main.go` turns into a stderr warning with exit 0 and an unchanged default, and report an installed-but-not-active error when activation fails. Add unit tests for each spec scenario (fresh install becomes default, previous default named, unavailable version leaves default, already installed warns and exits 0, activation failure message) and update the existing install test. Verify `go test ./...` and `make check` pass.
-- [ ] 1.2 Update the README and the help text so `install` is described as also selecting the default and `use` as the way to switch. Verify the documented commands produce the described output against a local release server or the smoke script.
+- [ ] 1.1 In the store, make a fresh install activate through `use`, detect the previous default only if it is still an installed version, return a sentinel error for an already-installed version, and wrap an activation failure with the installed-but-default-may-be-partly-changed message. Add store unit tests for a fresh install becoming the default, the `go<ver>` command being created, a first install with no previous default, a dangling previous default, an unavailable version leaving the default unchanged, and an activation failure. Update the existing install test. Verify `go test ./...` passes.
+- [ ] 1.2 In `main.go`, print the `Using Go X as the machine-wide default (was Y)` message and PATH guidance to stdout, turn the sentinel into a stderr warning that suggests `go-dist use <version>` with exit 0, and keep other errors non-zero. Add `run` tests for the stdout and stderr split, the exit codes, and the PATH guidance. Verify `go test ./...` and `make check` pass.
+- [ ] 1.3 Update the README and help text: `install` also selects the default (stating prominently that this moves the machine-wide default), exit 0 on re-install does not imply the version is the default, and `use` switches between installed versions. Verify the documented output against a local release server or the smoke script.
 
 ## 2. Smoke coverage
 
