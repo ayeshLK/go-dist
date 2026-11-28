@@ -38,6 +38,7 @@ type store struct {
 	root, versions, bin       string
 	releasesURL, downloadBase string
 	httpClient                *http.Client
+	releases                  []release // the official release list, fetched at most once per run
 }
 
 func newStore() (*store, error) {
@@ -133,7 +134,43 @@ func replaceSymlink(target, link string) error {
 type artifact struct{ Filename, OS, Arch, Version, SHA256 string }
 type release struct {
 	Version string
+	Stable  bool
 	Files   []artifact
+}
+
+func (s *store) client() *http.Client {
+	if s.httpClient != nil {
+		return s.httpClient
+	}
+	return &http.Client{Timeout: 10 * time.Minute}
+}
+
+// releaseList returns the official release list, fetching it on first use only,
+// so resolving "latest" and installing it share one request and one view of
+// the feed.
+func (s *store) releaseList() ([]release, error) {
+	if s.releases != nil {
+		return s.releases, nil
+	}
+	url := s.releasesURL
+	if url == "" {
+		url = releasesURLDefault
+	}
+	releases, err := fetchReleasesWith(s.client(), url)
+	if err != nil {
+		return nil, err
+	}
+	s.releases = releases
+	return releases, nil
+}
+
+// latest returns the newest stable Go version available for this platform.
+func (s *store) latest() (string, error) {
+	releases, err := s.releaseList()
+	if err != nil {
+		return "", err
+	}
+	return resolveLatest(releases, runtime.GOOS, runtime.GOARCH)
 }
 
 // errAlreadyInstalled is matched with errors.Is when a requested version is
@@ -181,15 +218,8 @@ func (s *store) install(version string) (installResult, error) {
 	if _, err := os.Stat(filepath.Join(s.versions, v, "bin", "go")); err == nil {
 		return installResult{}, &alreadyInstalledError{version: v}
 	}
-	releaseURL := s.releasesURL
-	if releaseURL == "" {
-		releaseURL = releasesURLDefault
-	}
-	client := s.httpClient
-	if client == nil {
-		client = &http.Client{Timeout: 10 * time.Minute}
-	}
-	releases, err := fetchReleasesWith(client, releaseURL)
+	client := s.client()
+	releases, err := s.releaseList()
 	if err != nil {
 		return installResult{}, err
 	}
@@ -256,18 +286,23 @@ func (s *store) install(version string) (installResult, error) {
 	return installResult{Version: v, Previous: previous}, nil
 }
 
+// archiveFor returns the release's installable archive for the platform, if any.
+func archiveFor(r release, goos, arch string) *artifact {
+	for i := range r.Files {
+		f := &r.Files[i]
+		if f.OS == goos && f.Arch == arch && (strings.HasSuffix(f.Filename, ".tar.gz") || strings.HasSuffix(f.Filename, ".zip")) {
+			return f
+		}
+	}
+	return nil
+}
+
 func selectArtifact(releases []release, version, goos, arch string) *artifact {
 	for _, r := range releases {
 		if strings.TrimPrefix(r.Version, "go") != version {
 			continue
 		}
-		for i := range r.Files {
-			f := &r.Files[i]
-			if f.OS == goos && f.Arch == arch && (strings.HasSuffix(f.Filename, ".tar.gz") || strings.HasSuffix(f.Filename, ".zip")) {
-				return f
-			}
-		}
-		return nil
+		return archiveFor(r, goos, arch)
 	}
 	return nil
 }

@@ -42,6 +42,14 @@ go-dist list
 
 **Installing a version also makes it the machine-wide default.** After `go-dist install 1.23.4` you do not need `go-dist use`; the output names the previous default when there was one, for example `Using Go 1.23.4 as the machine-wide default (was 1.22.1)`. This means installing a version only to try it, or only so a project's `toolchain` directive can find it, moves your default too. Switch back with `go-dist use <previous version>`.
 
+To install the newest stable release without looking up its number, run:
+
+```sh
+go-dist install latest
+```
+
+It prints `Resolved latest to Go 1.27.4` before downloading, then behaves exactly like installing that version, including becoming the default. `latest` means the newest **stable** release available for your platform; release candidates and betas are never chosen, and you can still name one explicitly, for example `go-dist install 1.28rc1`. The keyword is case-sensitive and works only with `install`; `go-dist use latest` is not supported. If the newest release is already installed, `install latest` warns and changes nothing, so it does not make that version the default; run `go-dist use <version>` to select it.
+
 Installing a version that is already installed prints a warning on stderr and changes nothing, so it is safe to re-run in scripts. A successful exit from a re-run does **not** mean that version is the default; run `go-dist use <version>` to select it.
 
 Distributions, active state, and managed command links live under the user config directory: usually `~/.config/go-dist` on Linux and `~/Library/Application Support/go-dist` on macOS. Existing Go installations are left untouched. Installation downloads the official release archive and checks its SHA-256 against the official release metadata.
