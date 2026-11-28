@@ -24,3 +24,4 @@ coverage.html
 
 # Release build output
 /dist/
+/go-dist
