@@ -13,8 +13,8 @@
 ## 2. Documentation and smoke coverage
 
 - [x] 2.1 Update the README and help text to describe `install latest`, its stable-only meaning, that the keyword is case-sensitive, and that running it when the newest version is already installed warns and does not make it the default. Verify the documented output against the smoke run.
-- [ ] 2.2 Extend `scripts/smoke.sh` with an opt-in final step (`SMOKE_LATEST=1`) that asserts the `Resolved latest to Go <version>` line, that `list` marks a default, and that `go version` runs, and that re-running `install latest` warns and exits 0 for the version the first run resolved (tolerating a newer release published mid-run). Enable it only in the `linux-amd64` CI job. Verify the script passes locally with and without the flag and in the CI smoke matrix.
+- [x] 2.2 Extend `scripts/smoke.sh` with an opt-in final step (`SMOKE_LATEST=1`) that asserts the `Resolved latest to Go <version>` line, that `list` marks a default, and that `go version` runs, and that re-running `install latest` warns and exits 0 for the version the first run resolved (tolerating a newer release published mid-run). Enable it only in the `linux-amd64` CI job. Verify the script passes locally with and without the flag and in the CI smoke matrix.
 
 ## 3. Integration verification
 
-- [ ] 3.1 Push the feature branch and open a pull request targeting `master` with a `feat:` title. Verify all CI jobs pass and record the PR URL in the handoff.
+- [x] 3.1 Push the feature branch and open a pull request targeting `master` with a `feat:` title. Verify all CI jobs pass and record the PR URL in the handoff.
