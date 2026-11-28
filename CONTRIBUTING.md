@@ -2,7 +2,7 @@
 
 ## Toolchain
 
-Use a recent stable Go release (CI uses 1.26.2). The module declares Go 1.23 as the minimum supported version, which CI also verifies.
+Use a recent stable Go release (CI uses 1.26.11). The module declares Go 1.23 as the minimum supported version, which CI also verifies.
 
 ## Local checks
 
