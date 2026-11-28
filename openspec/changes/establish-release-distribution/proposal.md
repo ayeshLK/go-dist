@@ -27,5 +27,5 @@
 
 - New workflows (`release-please.yml`, `release.yml`), Release Please config and manifest, build, installer, and verification scripts, `Makefile` target, `LICENSE`, `SECURITY.md`, `CHANGELOG.md` (generated), and README changes.
 - `main.go` gains the `version` command and a build-time version variable.
-- Repository settings the maintainer must provide: a `release` environment with a required reviewer, and an optional `RELEASE_PLEASE_TOKEN` so release PRs trigger CI.
+- Repository settings the maintainer must provide: a `release` environment with a required reviewer, and a required `RELEASE_PLEASE_TOKEN` (the default workflow token cannot create release PRs here and its PRs do not start CI).
 - Builds on the CI baseline; existing CI jobs are unchanged.
