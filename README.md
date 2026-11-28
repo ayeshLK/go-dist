@@ -54,6 +54,38 @@ Installing a version that is already installed prints a warning on stderr and ch
 
 Distributions, active state, and managed command links live under the user config directory: usually `~/.config/go-dist` on Linux and `~/Library/Application Support/go-dist` on macOS. Existing Go installations are left untouched. Installation downloads the official release archive and checks its SHA-256 against the official release metadata.
 
+## List installed and available versions
+
+```sh
+go-dist list
+```
+
+```text
+Installed
+  go1.26.2
+* go1.25.0
+
+Available (stable, not installed, for darwin/arm64)
+  go1.27  1.27.4 (latest)  1.27.3  1.27.2  1.27.1  1.27.0
+  go1.26  1.26.11  1.26.10  1.26.9  1.26.8  1.26.7  1.26.6  1.26.5  1.26.4
+          1.26.3  1.26.1  1.26.0
+  go1.25  1.25.14  1.25.13  1.25.12  1.25.11  1.25.10  1.25.9  1.25.8  1.25.7
+          1.25.6  1.25.5  1.25.4  1.25.3  1.25.2  1.25.1
+  ...
+  go1.20  1.20.14  1.20.13  1.20.12  1.20.11  1.20.10  1.20.9  1.20.8  1.20.7
+          1.20.6  1.20.5  1.20.4  1.20.3  1.20.2  1.20.1  1.20
+```
+
+The **Installed** section lists what `go-dist` manages, newest first, with the machine-wide default marked `*`. The **Available** section lists the stable releases you can install on this machine, one row per minor version with every release newest first, wrapped at 80 columns. Versions you already have are not repeated there, release candidates and betas are not listed, and only releases with a download for your operating system and architecture appear. Older releases that have no patch number, such as `1.20`, are shown as written, last in their row. The newest stable release is marked `(latest)`, which is the version `go-dist install latest` installs.
+
+The Available section comes from go.dev, so a plain `go-dist list` uses the network. If go.dev cannot be reached, `list` still prints the Installed section, puts a warning on stderr, and exits successfully. To skip the network on purpose, for example offline or in a script, run:
+
+```sh
+go-dist list --offline
+```
+
+It prints only the Installed section, with no `(latest)` marker because that comes from go.dev.
+
 ## Select a default
 
 A freshly installed version is already the default. To switch between versions that are already installed, run:
