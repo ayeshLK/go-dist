@@ -29,10 +29,17 @@ Observed behavior, with a default of Go 1.27.4:
 | `go 1.28rc1` | `go1.28rc1` |
 | `go 1.21`, `toolchain go1.28.2` | `go1.28.2` (the toolchain line is used literally) |
 | `go 1.21`, `toolchain go1.22.0` | none (older than the default; ignored) |
-| `go 1.30.1`, `toolchain go1.22.0` | `go1.30.1` (the toolchain line is not newer, so the `go` line applies) |
+| `go 1.30.1`, `toolchain go1.22.0` | `go1.30.1` (the toolchain line is older, so the `go` line applies) |
+| `go 1.30.1`, `toolchain go1.29.0` | `go1.30.1` (the toolchain line is newer than the default but older than the `go` line) |
+| `go 1.29.0`, `toolchain go1.30.1` | `go1.30.1` |
 | `go 1.28`, `toolchain default` | none; Go runs the default, and builds then fail because the `go` line is newer |
+| `toolchain local` | an error, `invalid toolchain "local" in go.mod`; the scanner reports the same error |
 
-The rule: use the file's `toolchain <name>` line if it is newer than the default; if the line is `toolchain default`, switching is off; otherwise use `go<version>` for the `go` line if that is newer than the default; otherwise nothing is needed. A `go.work` file, when one applies, replaces `go.mod` entirely. Discovery searches the working directory and its parents for `go.work` first, then `go.mod`, honoring `GOWORK` (`off` skips workspaces, a path names the file). The "default" is the `go-dist` default (`active`), the one the managed `go` runs; native Go compares with whichever `go` started, which can differ if another Go comes first on `PATH`, so the output names the default it compared against.
+The rule: if the line is `toolchain default`, switching is off. Otherwise the effective requirement is the **newer of** the `toolchain` line and `go<version>` for the `go` line, and it is needed only if it is newer than the base (below); if not, nothing is needed. Taking the `toolchain` line alone would install a toolchain Go then ignores in favor of the newer `go` line. A `go.work` file, when one applies, replaces `go.mod` entirely. Discovery searches the working directory and its parents for `go.work` first, then `go.mod`, honoring `GOWORK` (`off` skips workspaces, a path names the file). Under a `go.work` file the module's own `go` and `toolchain` lines are not consulted, so a module that needs a newer Go than the workspace file names does not cause a switch; this matches Go (`go version` in such a module does not switch) and is noted in the README.
+
+### What the requirement is compared against
+
+Native Go compares with the toolchain it started from. For `go-dist` that is, in order: the version named in `GOTOOLCHAIN` when it has the form `<name>+auto` or `<name>+path` (Go then starts from that toolchain, so with `GOTOOLCHAIN=go1.22.0+path` and `go 1.28` Go still asks for `go1.28.0`); otherwise the `go-dist` default (`active`); otherwise, when no default is set, the `go` found on `PATH`, queried with `GOTOOLCHAIN=local` so asking cannot trigger a switch; otherwise nothing, in which case the required toolchain is always installed. The output names what it compared against, such as `Go 1.25.0 (go-dist default)` or `Go 1.27.4 (found on PATH)`.
 
 ### Compare versions with Go's own ordering
 
@@ -48,7 +55,18 @@ Installation is split into fetch-verify-extract and activation. Project mode run
 
 ### Report what and why, and warn about what defeats it
 
-Messages name the file and line that caused the requirement (for example `go.mod toolchain line go1.26.2`) and the default that was compared. If the `GOTOOLCHAIN` environment variable is `local` or names one toolchain, Go will not select the installed toolchain, so the command still installs it but warns on stderr. Only the environment variable is read; a value stored with `go env -w` is not, because reading it needs a working `go`. With no default set, the command installs the toolchain, leaves `go` unset, and tells the user to run `go-dist use <version>`.
+Messages name the file and line that caused the requirement (for example `go.mod toolchain line go1.26.2`) and the default that was compared. The `GOTOOLCHAIN` environment variable decides whether Go can switch at all, and its forms are not equivalent (observed with `go 1.28` and a default of 1.27.4):
+
+| `GOTOOLCHAIN` | Go's behavior | `go-dist install` |
+|---|---|---|
+| unset, `auto`, `path`, `local+auto`, `local+path` | switches to `go1.28.0` from `PATH` (or downloads, for the `auto` forms) | no warning |
+| `<name>+auto`, `<name>+path` | starts from `<name>`, then switches as needed | no warning; compares against `<name>` |
+| `local` | never switches | installs, warns on stderr |
+| a bare `<name>` such as `go1.29.1` | always uses that one toolchain | installs, warns on stderr |
+
+Only the environment variable is read; a value stored with `go env -w` is not, because reading it needs a working `go`.
+
+Go can only find the installed `go<version>` command if `go-dist`'s `bin` directory is on `PATH`, so project mode prints the existing PATH guidance whenever it is not. With no `go-dist` default but a system Go on `PATH`, nothing else is needed: that Go finds the managed command and switches to it. Only when no `go` exists at all does the command tell the user to run `go-dist use <version>` to get a `go` command.
 
 ### The toolchain default case is an error
 
@@ -57,6 +75,6 @@ Messages name the file and line that caused the requirement (for example `go.mod
 ## Risks / Trade-offs
 
 - Reimplementing selection can drift from Go. → The table is derived from observed Go 1.27.4 behavior, drives the unit tests, and a smoke step has native Go itself select the provisioned toolchain.
-- A `go` line below 1.21 (such as `go 1.20`) names a `go1.20.0` that was never released. → Reported as an unavailable version; such a project is satisfied by any newer default anyway.
+- A `go` line below 1.21 (such as `go 1.20`) names a `go1.20.0` that was never released. → Any default at 1.20 or newer already satisfies it without the name being resolved, so this only surfaces when there is nothing to compare against; it is then reported as an unavailable version.
 - Other readers of `go.mod` (workspace `use` directives, `-modfile`) are not interpreted. → Only the workspace's own `go` and `toolchain` lines and the module's lines matter for startup selection.
 - The default compared against may not be the `go` that starts. → The output names the default used.
