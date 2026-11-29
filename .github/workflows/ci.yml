@@ -118,6 +118,8 @@ jobs:
         run: bash scripts/test-release-assets.sh
       - name: Test installer trust checks
         run: bash scripts/test-installer-trust.sh
+      - name: Test release configuration
+        run: bash scripts/test-release-config.sh
 
   govulncheck:
     name: Vulnerability scan
