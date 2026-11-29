@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: Version arguments are validated the same way by every command
-`go-dist install`, `go-dist use`, and `go-dist uninstall` SHALL accept a version with or without a leading `go` and surrounding whitespace, accept only the forms Go releases use (numeric major, minor, optional patch, and an optional `rc` or `beta` prerelease), and reject anything else with an invalid-version error before any network or filesystem access. For Go 1.21 and later, a version with no patch component SHALL be rejected with a hint to give a full version and to run `go-dist list`.
+`go-dist install`, `go-dist use`, and `go-dist uninstall` SHALL accept a version with or without a leading `go` and surrounding whitespace, accept only the forms Go releases use (a major and a minor, an optional patch, and an optional `alpha`, `beta`, or `rc` prerelease with a number, each number of at most six digits), and reject anything else with an invalid-version error before any network or filesystem access. For Go 1.21 and later, a version with neither a patch nor a prerelease SHALL be rejected with a hint to give a full version and to run `go-dist list`.
 
 #### Scenario: A prefix and spaces are accepted
 - **WHEN** a user runs `go-dist use go1.25.0` or `go-dist uninstall " 1.25.0"`
@@ -11,6 +11,10 @@
 - **WHEN** a user gives `../x`, `.hidden`, `1.25/0`, or an empty string to `install`, `use`, or `uninstall`
 - **THEN** each command reports an invalid Go version and nothing is downloaded or changed
 
+#### Scenario: Incomplete and oversized versions are invalid
+- **WHEN** a user gives `1`, `1rc1`, `go`, or a number of more than six digits to `install`, `use`, or `uninstall`
+- **THEN** each command reports an invalid Go version and nothing is downloaded or changed
+
 #### Scenario: Invalid versions fail before the network
 - **WHEN** a user runs `go-dist install .hidden` with no network available
 - **THEN** the error is the invalid-version error and no request was made
@@ -18,6 +22,10 @@
 #### Scenario: A version with no patch component
 - **WHEN** a user runs `go-dist install 1.26`
 - **THEN** the CLI reports that 1.26 is not a release, suggests a full version such as 1.26.2, and points to `go-dist list`
+
+#### Scenario: Prereleases are releases
+- **WHEN** a user runs `go-dist install 1.27rc1` or `go-dist uninstall 1.9.2rc2`
+- **THEN** the version is accepted as a possible release, because prereleases have no patch component and one historical release has both a patch and a prerelease
 
 #### Scenario: Older releases without a patch component
 - **WHEN** a user runs `go-dist install 1.20`
