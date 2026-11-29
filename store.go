@@ -181,7 +181,7 @@ func (e *goLinkError) Unwrap() error { return e.err }
 // version's go<version> command and bin/go, then switches by replacing active
 // with a single rename, so the default is always the old version or the new one.
 func (s *store) use(version string) error {
-	v, err := cleanVersion(version)
+	v, err := parseVersion(version)
 	if err != nil {
 		return err
 	}
@@ -345,7 +345,7 @@ func checkInstallable(version string) (string, error) {
 	if err := ensureSupportedArch(); err != nil {
 		return "", err
 	}
-	v, err := cleanVersion(version)
+	v, err := parseVersion(version)
 	if err != nil {
 		return "", err
 	}
@@ -499,7 +499,6 @@ func (s *store) install(version string) (installResult, error) {
 	}
 	previous := s.installedDefault()
 	if err = s.useLocked(v); err != nil {
-		// The verified download stays installed; use is idempotent, so retrying repairs any mixed state.
 		// The verified download stays installed. A failed activation leaves the
 		// default as it was, unless only the final go-command rewrite failed after
 		// the switch, which the error then says.

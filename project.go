@@ -36,7 +36,11 @@ type goVersion struct {
 	pre          int
 }
 
-var goVersionRE = regexp.MustCompile(`^(\d+)(?:\.(\d+))?(?:\.(\d+)|(alpha|beta|rc)(\d+))?$`)
+// goVersionRE is the one shape every command and project line is held to: a
+// major, an optional minor and patch, and an optional prerelease. A patch and a
+// prerelease may coexist (go1.9.2rc2 is a real release). Numbers are bounded to
+// six digits so an absurd argument is invalid instead of an over-long file name.
+var goVersionRE = regexp.MustCompile(`^(\d{1,6})(?:\.(\d{1,6}))?(?:\.(\d{1,6}))?(?:(alpha|beta|rc)(\d{1,6}))?$`)
 
 // parseGoVersionOrdered parses "1.21", "go1.21rc1", "1.21.0" and similar.
 func parseGoVersionOrdered(s string) (goVersion, bool) {
@@ -72,8 +76,17 @@ func compareGoVersions(a, b goVersion) int {
 			return 1
 		}
 	}
-	if c := strings.Compare(a.kind, b.kind); c != 0 {
-		return c
+	// A language version without a patch sorts before its prereleases (1.21 <
+	// 1.21rc1), but once there is a patch a release sorts after them (1.9.2rc2 <
+	// 1.9.2); an empty kind is a release.
+	if a.kind != b.kind {
+		if a.patch >= 0 && (a.kind == "" || b.kind == "") {
+			if a.kind == "" {
+				return 1
+			}
+			return -1
+		}
+		return strings.Compare(a.kind, b.kind)
 	}
 	switch {
 	case a.pre < b.pre:

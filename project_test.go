@@ -52,7 +52,7 @@ func TestGoVersionOrdering(t *testing.T) {
 }
 
 func TestParseGoVersionOrderedRejects(t *testing.T) {
-	for _, bad := range []string{"", "go", "1.x", "1.21.0.1", "1.21.0rc1", "1.21-rc1", "default", "local", "1..2"} {
+	for _, bad := range []string{"", "go", "1.x", "1.21.0.1", "1.21-rc1", "1.2345678", "default", "local", "1..2"} {
 		if _, ok := parseGoVersionOrdered(bad); ok {
 			t.Errorf("%q should not parse", bad)
 		}

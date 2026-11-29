@@ -87,7 +87,7 @@ func execute(cmd func(context.Context) error, errOut io.Writer, sigs <-chan os.S
 		return 1
 	case err == nil:
 		fmt.Fprintln(errOut, "go-dist: interrupted after the change was already being applied; it completed")
-	case errors.Is(err, context.Canceled) && err == context.Canceled:
+	case err == context.Canceled:
 		fmt.Fprintln(errOut, "go-dist: interrupted")
 	default:
 		fmt.Fprintln(errOut, "go-dist:", err)
@@ -115,27 +115,33 @@ func runContext(ctx context.Context, args []string, out, errOut io.Writer, pathE
 	}
 	switch args[0] {
 	case "install":
-		store, err := newStoreContext(ctx, errOut)
-		if err != nil {
-			return err
-		}
+		// Arguments are checked before the go-dist home is created, so a bad
+		// command line leaves the machine as it was.
 		fs := flag.NewFlagSet("install", flag.ContinueOnError)
 		fs.SetOutput(errOut)
 		if err := fs.Parse(args[1:]); err != nil {
 			return err
 		}
-		switch fs.NArg() {
-		case 0:
+		if fs.NArg() > 1 {
+			return errors.New("usage: go-dist install [<version>|latest]")
+		}
+		if fs.NArg() == 1 && fs.Arg(0) != "latest" {
+			if _, err := parseVersion(fs.Arg(0)); err != nil {
+				return err
+			}
+		}
+		store, err := newStoreContext(ctx, errOut)
+		if err != nil {
+			return err
+		}
+		if fs.NArg() == 0 {
 			cwd, err := os.Getwd()
 			if err != nil {
 				return err
 			}
 			return installProjectCommand(store, cwd, projectEnv{gowork: os.Getenv("GOWORK"), gotoolchain: os.Getenv("GOTOOLCHAIN")}, out, errOut, pathEnv)
-		case 1:
-			return installCommand(store, fs.Arg(0), out, errOut, pathEnv)
-		default:
-			return errors.New("usage: go-dist install [<version>|latest]")
 		}
+		return installCommand(store, fs.Arg(0), out, errOut, pathEnv)
 	case "list":
 		offline, err := parseListArgs(args[1:])
 		if err != nil {
@@ -151,25 +157,33 @@ func runContext(ctx context.Context, args []string, out, errOut io.Writer, pathE
 		if len(args) != 2 || strings.HasPrefix(args[1], "-") {
 			return errors.New("usage: go-dist uninstall <version>")
 		}
+		version, err := parseVersion(args[1])
+		if err != nil {
+			return err
+		}
 		store, err := newStoreContext(ctx, errOut)
 		if err != nil {
 			return err
 		}
-		return uninstallCommand(store, args[1], out, errOut, pathEnv)
+		return uninstallCommand(store, version, out, errOut, pathEnv)
 	case "init":
 		return initCommand(args[1:], os.Getenv("SHELL"), out)
 	case "use":
 		if len(args) != 2 {
 			return errors.New("usage: go-dist use <version>")
 		}
+		version, err := parseVersion(args[1])
+		if err != nil {
+			return err
+		}
 		store, err := newStoreContext(ctx, errOut)
 		if err != nil {
 			return err
 		}
-		if err := store.use(args[1]); err != nil {
+		if err := store.use(version); err != nil {
 			return err
 		}
-		fmt.Fprintf(out, "Using Go %s as the machine-wide default\n", args[1])
+		fmt.Fprintf(out, "Using Go %s as the machine-wide default\n", version)
 		return store.pathGuidance(out, pathEnv, guidanceDefault)
 	default:
 		return fmt.Errorf("unknown command %q; run 'go-dist --help' for usage", args[0])
@@ -193,7 +207,7 @@ func installCommand(store *store, version string, out, errOut io.Writer, pathEnv
 	}
 	res, err := store.install(version)
 	if errors.Is(err, errAlreadyInstalled) {
-		v, _ := cleanVersion(version)
+		v, _ := parseVersion(version)
 		fmt.Fprintf(errOut, "warning: Go %s is already installed and the machine-wide default was not changed; run 'go-dist use %s' to make it the default\n", v, v)
 		return nil
 	}
@@ -258,7 +272,7 @@ func listCommand(store *store, offline bool, out, errOut io.Writer) error {
 func uninstallCommand(store *store, version string, out, errOut io.Writer, pathEnv string) error {
 	res, err := store.uninstall(version)
 	if errors.Is(err, errNotInstalled) {
-		v, _ := cleanVersion(version)
+		v, _ := parseVersion(version)
 		fmt.Fprintf(errOut, "warning: Go %s is not installed; nothing to remove\n", v)
 		return nil
 	}
@@ -353,14 +367,6 @@ func ensureSupportedArch() error {
 		return fmt.Errorf("unsupported architecture %q (supported: amd64, arm64)", runtime.GOARCH)
 	}
 	return nil
-}
-
-func cleanVersion(s string) (string, error) {
-	s = strings.TrimPrefix(strings.TrimSpace(s), "go")
-	if s == "" || strings.ContainsAny(s, "/\\") || strings.Contains(s, "..") {
-		return "", fmt.Errorf("invalid Go version %q", s)
-	}
-	return s, nil
 }
 
 func pathContains(pathEnv, dir string) bool {

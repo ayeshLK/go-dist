@@ -182,17 +182,16 @@ func TestUninstallRemovesAnIncompleteInstallation(t *testing.T) {
 	}
 }
 
-func TestUninstallAcceptsANameThatIsNotAGoVersion(t *testing.T) {
+func TestUninstallRejectsANameThatIsNotAGoVersion(t *testing.T) {
+	// A stray directory in versions/ is not a Go version, so go-dist will not act
+	// on it by name; it is left for the user to delete.
 	s := installedStore(t, "1.26.2", "1.26.2")
 	stubVersions(t, s, "weird")
-	if names, _ := s.installedNames(); len(names) != 2 || names[1] != "weird" {
-		t.Fatalf("setup: %v", names)
+	if _, err := s.uninstall("weird"); err == nil || !strings.Contains(err.Error(), "invalid Go version") {
+		t.Fatalf("err = %v", err)
 	}
-	if res, err := s.uninstall("weird"); err != nil || !res.Removed || res.Incomplete {
-		t.Fatalf("result = %+v, err = %v", res, err)
-	}
-	if exists(filepath.Join(s.versions, "weird")) {
-		t.Fatal("still there")
+	if !exists(filepath.Join(s.versions, "weird")) {
+		t.Fatal("the stray directory was removed")
 	}
 }
 
@@ -474,7 +473,7 @@ func TestUninstallCommandRepairMessage(t *testing.T) {
 
 func TestUninstallCommandNotInstalledIsAWarning(t *testing.T) {
 	s := installedStore(t, "1.26.2", "1.26.2")
-	for _, name := range []string{"1.25.0", "go1.25.0", "latest"} {
+	for _, name := range []string{"1.25.0", "go1.25.0"} {
 		out, errOut, err := runUninstall(t, s, name)
 		if err != nil || out != "" || !strings.Contains(errOut, "warning: Go ") || !strings.Contains(errOut, "is not installed; nothing to remove") {
 			t.Errorf("%s: out = %q, stderr = %q, err = %v", name, out, errOut, err)

@@ -1,3 +1,17 @@
+// Copyright 2026 Ayesh Almeida
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
 package main
 
 import (
@@ -37,6 +51,9 @@ alone. Go then finds that toolchain as a go<version> command on PATH.
 Notes:
   - Installing a version that is already installed changes nothing, warns, and
     succeeds, so it is safe to repeat in scripts.
+  - A version looks like 1.26.2, 1.27rc1, or go1.26.2 (the go is optional and
+    never shown back). From Go 1.21 on a release has a patch number, so 1.26
+    alone is rejected with a hint; "go-dist list" shows what exists.
   - An archive that is not exactly what it claims to be (entries outside go/,
     links that escape it) is rejected as a whole and nothing is installed.
   - GOTOOLCHAIN=local or GOTOOLCHAIN set to a go version stops Go from
@@ -83,6 +100,9 @@ Example:
 Removes one installed Go version and its go<version> command.
 
 Notes:
+  - A version looks like 1.26.2, 1.27rc1, or go1.26.2 (the go is optional and
+    never shown back). From Go 1.21 on a release has a patch number, so 1.26
+    alone is rejected with a hint; "go-dist list" shows what exists.
   - If it is the default, the newest stable version that remains becomes the
     default. A prerelease becomes the default only when no stable version
     remains.
@@ -108,6 +128,9 @@ switch leaves the old one in place.
 
 Notes:
   - The version must already be installed; use "go-dist install" first.
+  - A version looks like 1.26.2, 1.27rc1, or go1.26.2 (the go is optional and
+    never shown back). From Go 1.21 on a release has a patch number, so 1.26
+    alone is rejected with a hint; "go-dist list" shows what exists.
   - In a terminal set up by "go-dist init" the change takes effect right away,
     like "nvm use". Elsewhere, open a new terminal or run the command shown.
   - If go still is not the one you selected, go-dist says which go wins and
