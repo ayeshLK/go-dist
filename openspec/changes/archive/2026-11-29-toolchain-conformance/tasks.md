@@ -9,4 +9,4 @@
 
 ## 2. Integration verification
 
-- [ ] 2.1 Push the feature branch and open a pull request targeting `master` with a `test:` title. Verify all CI jobs pass and record the PR URL in the handoff.
+- [x] 2.1 Push the feature branch and open a pull request targeting `master` with a `test:` title. Verify all CI jobs pass and record the PR URL in the handoff. PR: https://github.com/ayeshLK/go-dist/pull/72
