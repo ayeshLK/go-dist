@@ -26,6 +26,11 @@ Defines how go-dist makes the Go version a user selected the one their terminal 
 - **WHEN** the printed code is evaluated by a shell
 - **THEN** the managed `bin` directory is the first entry of `PATH` and `go` resolves to the managed command
 
+#### Scenario: Empty entries and unusual names
+- **GIVEN** `PATH` holds entries with spaces or glob characters and empty entries (a leading, trailing, or doubled colon)
+- **WHEN** the printed code is evaluated in bash, dash, or zsh
+- **THEN** those entries are all kept in their order, the managed `bin` directory is first exactly once, and no entry is split or expanded
+
 #### Scenario: Evaluated again
 - **GIVEN** the printed code has already been evaluated
 - **WHEN** it is evaluated again, as when a profile is sourced in an open terminal
@@ -85,7 +90,7 @@ After a command that changes the default, the CLI SHALL tell the user how to fix
 
 #### Scenario: Command fits the shell
 - **WHEN** the CLI prints the command for a user whose `$SHELL` is zsh, bash, or fish
-- **THEN** the command names that shell's profile file and uses the absolute path of the `go-dist` executable
+- **THEN** the command names the profile file the installer would choose for that shell and uses the absolute path of the `go-dist` executable
 
 #### Scenario: Commands that change the default
 - **WHEN** `go-dist install <version>` changes the default, or `go-dist uninstall` activates a fallback
@@ -102,6 +107,26 @@ The installer SHALL add one marked block to the user's shell profile that loads 
 #### Scenario: Profile block added
 - **WHEN** the installer succeeds and the user's shell is zsh, bash, or fish
 - **THEN** one block that loads `go-dist init` is added to that shell's profile, or written to the fish configuration directory, and the installer says which file it changed and how to load it
+
+#### Scenario: Bash on macOS reads the first of three files
+- **GIVEN** the user's shell is bash on macOS
+- **WHEN** the installer runs and only `~/.profile` exists, or `~/.bash_profile` exists, or `~/.bash_login` exists
+- **THEN** it edits the first of `~/.bash_profile`, `~/.bash_login`, `~/.profile` that exists and creates no other file, so the files bash reads before are still read
+
+#### Scenario: Bash on macOS with no profile
+- **GIVEN** the user's shell is bash on macOS and none of those three files exists
+- **WHEN** the installer runs
+- **THEN** it creates `~/.bash_profile`
+
+#### Scenario: Bash elsewhere
+- **GIVEN** the user's shell is bash on another system
+- **WHEN** the installer runs
+- **THEN** it edits `~/.bashrc`, creating it if it does not exist
+
+#### Scenario: Install directory off PATH
+- **GIVEN** the install directory is not on `PATH`
+- **WHEN** the installer runs, whether or not it sets up the profile
+- **THEN** it says so, because scripts and non-interactive shells do not run the function the block defines
 
 #### Scenario: New terminal
 - **GIVEN** the installer has added the block
@@ -121,6 +146,10 @@ The installer SHALL add one marked block to the user's shell profile that loads 
 #### Scenario: Rest of the profile untouched
 - **WHEN** the installer adds or replaces the block
 - **THEN** every other byte of the profile is unchanged, its permissions are kept, and a profile that is a symbolic link stays a link to the same file
+
+#### Scenario: Created file is recorded
+- **WHEN** the installer creates the profile file because it did not exist
+- **THEN** the block records that the installer created the file, and a later reinstall keeps that record
 
 #### Scenario: Opting out
 - **WHEN** the installer runs with `GODIST_NO_MODIFY_PROFILE=1`
@@ -154,6 +183,20 @@ The uninstaller SHALL remove the block the installer added and nothing else in t
 - **GIVEN** the installer added the block
 - **WHEN** a user runs the uninstaller
 - **THEN** the block is removed, the rest of the profile is unchanged, and a new terminal starts without any trace of go-dist
+
+#### Scenario: A file the installer created
+- **GIVEN** the installer created the profile file, and nothing but whitespace is left once the block is removed
+- **WHEN** a user runs the uninstaller
+- **THEN** the file is removed, so a new terminal reads the same files as before the install
+
+#### Scenario: A file that existed before
+- **GIVEN** the profile existed before the install, even if it was empty
+- **WHEN** a user runs the uninstaller
+- **THEN** the file is kept, and it is byte-for-byte what it was before the install
+
+#### Scenario: Install and uninstall round trip
+- **WHEN** a user runs the installer and then the uninstaller
+- **THEN** every profile is as it was before, including having no file at all
 
 #### Scenario: No block
 - **WHEN** the uninstaller runs and no profile holds the block
