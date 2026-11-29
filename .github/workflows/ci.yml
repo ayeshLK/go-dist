@@ -49,6 +49,10 @@ jobs:
     runs-on: ubuntu-latest
     env:
       GOTOOLCHAIN: local
+      # This job checks the build and tests on the oldest supported Go. How Go
+      # selects a toolchain is checked against the current Go, in the jobs on
+      # GO_VERSION, so the conformance test skips here.
+      GODIST_SKIP_CONFORMANCE: '1'
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
