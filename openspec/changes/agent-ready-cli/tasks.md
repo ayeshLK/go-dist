@@ -8,7 +8,7 @@
 
 ## 2. JSON output
 
-- [ ] 2.1 Add `--json` to `list` and `version`: one object with `schema: 1` on standard output built from the same values as the text, warnings and errors on standard error, and `available_status` (`ok`, `offline`, `unreachable`) with `available` and `latest` null unless it is `ok`, so an unreachable release list is data and not an error. Add Go tests: field presence and values for each, valid JSON with a failing release feed, standard output holding only the object, `list --json --offline`, and a JSON-versus-text consistency check. Mutation-check the stdout discipline by printing a warning to standard output. Verify `go test ./...` passes.
+- [x] 2.1 Add `--json` to `list` and `version`: one object with `schema: 1` on standard output built from the same values as the text, warnings and errors on standard error, and `available_status` (`ok`, `offline`, `unreachable`) with `available` and `latest` null unless it is `ok`, so an unreachable release list is data and not an error. Add Go tests: field presence and values for each, valid JSON with a failing release feed, standard output holding only the object, `list --json --offline`, and a JSON-versus-text consistency check. Mutation-check the stdout discipline by printing a warning to standard output. Verify `go test ./...` passes.
 
 ## 3. status
 

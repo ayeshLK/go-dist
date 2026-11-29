@@ -529,11 +529,11 @@ func TestParseListArgs(t *testing.T) {
 		{[]string{"--offline", "extra"}, false, true},
 		{[]string{"-h"}, false, true},
 	} {
-		offline, err := parseListArgs(c.args)
+		offline, _, err := parseListArgs(c.args)
 		if (err != nil) != c.wantErr || offline != c.offline {
 			t.Errorf("parseListArgs(%v) = %v, %v; want offline=%v err=%v", c.args, offline, err, c.offline, c.wantErr)
 		}
-		if err != nil && err.Error() != "usage: go-dist list [--offline]" {
+		if err != nil && err.Error() != "usage: go-dist list [--offline] [--json]" {
 			t.Errorf("parseListArgs(%v) error = %q", c.args, err)
 		}
 	}
@@ -558,7 +558,7 @@ func TestRunListUsageErrorCreatesNothing(t *testing.T) {
 	t.Setenv("GODIST_HOME", "") // an empty value counts as unset
 	var out, errOut bytes.Buffer
 	err := run([]string{"list", "extra"}, &out, &errOut, "/usr/bin")
-	if err == nil || err.Error() != "usage: go-dist list [--offline]" {
+	if err == nil || err.Error() != "usage: go-dist list [--offline] [--json]" {
 		t.Fatalf("err = %v", err)
 	}
 	if entries, _ := os.ReadDir(home); len(entries) != 0 {
