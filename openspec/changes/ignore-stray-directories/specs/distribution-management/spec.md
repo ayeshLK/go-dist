@@ -28,7 +28,7 @@ The CLI SHALL list the Go distributions it manages, identify the machine-wide de
 - **THEN** it still appears in the Installed section
 
 #### Scenario: Unrecognized installed names
-- **GIVEN** the managed versions directory contains a directory whose name is not a version go-dist could have installed, such as `weird`, even if it holds a `bin/go`
+- **GIVEN** the managed versions directory contains a directory whose name does not have the form of a Go version, such as `weird`, even if it holds a `bin/go`
 - **WHEN** a user requests the distribution list
 - **THEN** it is not listed, and the recognized versions are listed as before
 
@@ -173,9 +173,14 @@ The CLI SHALL provide `uninstall <version>`, which removes an installed Go distr
 - **THEN** the directory is removed and the output says an incomplete installation was removed
 
 #### Scenario: Name that is not a Go version
-- **GIVEN** a directory with a Go toolchain whose name is not a version go-dist could have installed, such as `weird`
+- **GIVEN** a directory with a Go toolchain whose name does not have the form of a Go version, such as `weird`
 - **WHEN** a user runs `go-dist uninstall weird`
 - **THEN** the CLI reports an invalid Go version, removes nothing, and leaves the directory for the user to delete, and it is never chosen as the fallback default
+
+#### Scenario: Strays do not count as remaining
+- **GIVEN** the last real version is installed beside a stray directory
+- **WHEN** a user uninstalls that version
+- **THEN** the output says no managed Go distributions remain and no default is set, and the stray directory is left alone
 
 #### Scenario: Name that cannot be removed
 - **WHEN** a user runs `go-dist uninstall` with a name that contains a path separator, starts with a dot, or names a symbolic link
