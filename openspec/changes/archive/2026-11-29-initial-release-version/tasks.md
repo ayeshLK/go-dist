@@ -14,4 +14,4 @@
 
 ## 3. Integration verification
 
-- [ ] 3.1 Push the feature branch and open a pull request targeting `master` with a `fix:` title. Verify all CI jobs pass and record the PR URL in the handoff, together with the post-merge procedure, since Release Please does not rerun by itself (**Prepare release** is `workflow_dispatch` only): (1) merge the pull request, (2) run the **Prepare release** workflow manually, (3) confirm the open release pull request is retitled `release 0.1.0` with manifest value `0.1.0`, and (4) only then proceed to the release.
+- [x] 3.1 Push the feature branch and open a pull request targeting `master` with a `fix:` title. Verify all CI jobs pass and record the PR URL in the handoff, together with the post-merge procedure, since Release Please does not rerun by itself (**Prepare release** is `workflow_dispatch` only): (1) merge the pull request, (2) run the **Prepare release** workflow manually, (3) confirm the open release pull request is retitled `release 0.1.0` with manifest value `0.1.0`, and (4) only then proceed to the release.
