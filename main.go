@@ -100,9 +100,8 @@ func run(args []string, out, errOut io.Writer, pathEnv string) error {
 }
 
 func runContext(ctx context.Context, args []string, out, errOut io.Writer, pathEnv string) error {
-	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" || args[0] == "help" {
-		printHelp(out)
-		return nil
+	if handled, err := helpRequest(args, out); handled {
+		return err
 	}
 	if args[0] == "version" {
 		if len(args) != 1 {
@@ -347,32 +346,6 @@ func installProjectCommand(store *store, dir string, env projectEnv, out, errOut
 		fmt.Fprintf(out, "No go command is available yet; run 'go-dist use %s' to get one\n", res.Version)
 	}
 	return nil
-}
-
-func printHelp(w io.Writer) {
-	fmt.Fprintln(w, `go-dist manages user-owned Go distributions.
-
-Usage:
-  go-dist <command> [arguments]
-
-Commands:
-  install <version>  Download an official Go release and make it the default
-                     (use "latest" for the newest stable release)
-  install            Inside a Go module or workspace, install the toolchain the
-                     project requires, without changing the default
-  list [--offline]   List installed versions and the stable releases available
-                     to install; --offline skips the network
-  uninstall <version>
-                     Remove an installed version; if it is the default, the newest
-                     stable remaining version becomes the default
-  use <version>      Select the default for ordinary go commands
-  version            Print the go-dist version
-  init [shell]       Print shell code (bash, zsh, sh, fish) that puts the managed go
-                     first on PATH; the installer adds it to your shell profile
-
-Distributions and activation state are stored in the go-dist home: ~/.go-dist,
-or the absolute directory named by GODIST_HOME.
-Add its bin directory to PATH as shown by the command when prompted.`)
 }
 
 func ensureSupportedArch() error {
