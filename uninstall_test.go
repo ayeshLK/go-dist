@@ -440,11 +440,12 @@ func TestUninstallCommandOutputForTheLastVersion(t *testing.T) {
 	}
 }
 
-func TestUninstallCommandOutputWhenOnlyNonVersionNamesRemain(t *testing.T) {
+func TestUninstallCommandOutputWhenOnlyStrayDirectoriesRemain(t *testing.T) {
 	s := installedStore(t, "1.26.2", "1.26.2")
 	stubVersions(t, s, "weird")
 	out, _, err := runUninstall(t, s, "1.26.2")
-	want := "Removed Go 1.26.2\nNo default is set; run 'go-dist use <version>' to choose one\n"
+	// A stray directory does not count as a remaining distribution.
+	want := "Removed Go 1.26.2\nNo managed Go distributions remain; no default is set\n"
 	if err != nil || out != want {
 		t.Fatalf("out = %q, err = %v", out, err)
 	}
