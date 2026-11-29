@@ -453,7 +453,7 @@ The CLI SHALL provide `uninstall <version>`, which removes an installed Go distr
 - **THEN** the CLI reports the correct usage and exits with an error
 
 ### Requirement: Commands are safe to interrupt and to run concurrently
-The CLI SHALL leave no scratch files behind when a command is interrupted, SHALL remove scratch files left by commands that were killed, and SHALL make commands that change the installed state run one after another so concurrent commands do not interleave.
+The CLI SHALL leave no scratch files behind when a command is interrupted, SHALL remove scratch files left by commands that were killed once they have been quiet for a short while, and SHALL NOT remove the scratch files of a command that is still writing to them, and SHALL make commands that change the installed state run one after another so concurrent commands do not interleave.
 
 #### Scenario: An interrupted download leaves nothing behind
 - **GIVEN** `go-dist install` is downloading a release
@@ -466,9 +466,19 @@ The CLI SHALL leave no scratch files behind when a command is interrupted, SHALL
 - **THEN** the command stops, and no partially unpacked toolchain remains in the managed versions
 
 #### Scenario: Leftovers from a killed command are removed
-- **GIVEN** scratch files remain from a go-dist process that no longer exists
+- **GIVEN** scratch files remain from a go-dist process that no longer exists and nothing in them has changed for more than ten minutes
 - **WHEN** a user runs `go-dist install` or `go-dist uninstall`
 - **THEN** those scratch files are removed before the command proceeds
+
+#### Scenario: Recent leftovers of a dead process are kept for now
+- **GIVEN** scratch files remain from a process that appears not to exist, but something in them changed within the last ten minutes
+- **WHEN** a user runs `go-dist install` or `go-dist uninstall`
+- **THEN** those scratch files are left alone, and a later command removes them once they have been quiet for ten minutes
+
+#### Scenario: A command in another process namespace is not mistaken for a dead one
+- **GIVEN** the go-dist home is shared with a container or virtual machine, and a command running there has scratch files whose process id this system cannot see
+- **WHEN** a user runs `go-dist install` or `go-dist uninstall` here
+- **THEN** that command's scratch files are left alone while it keeps writing to them
 
 #### Scenario: Old leftovers are removed
 - **GIVEN** scratch files from an earlier version of go-dist that are more than a day old
@@ -481,7 +491,7 @@ The CLI SHALL leave no scratch files behind when a command is interrupted, SHALL
 - **THEN** the other command's scratch files are left alone
 
 #### Scenario: Link leftovers from a killed switch are removed
-- **GIVEN** a temporary link from changing the default remains in the managed directories from a go-dist process that no longer exists
+- **GIVEN** a temporary link from changing the default remains in the managed directories from a go-dist process that no longer exists, and it was created more than ten minutes ago
 - **WHEN** a user runs `go-dist install` or `go-dist uninstall`
 - **THEN** that link is removed before the command proceeds
 
