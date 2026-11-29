@@ -1,7 +1,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Commands are safe to interrupt and to run concurrently
-The CLI SHALL leave no scratch files behind when a command is interrupted, SHALL remove scratch files left by commands that were killed once they have been quiet for a short while, and never remove those of a command it cannot tell is dead, and SHALL make commands that change the installed state run one after another so concurrent commands do not interleave.
+The CLI SHALL leave no scratch files behind when a command is interrupted, SHALL remove scratch files left by commands that were killed once they have been quiet for a short while, and SHALL NOT remove the scratch files of a command that is still writing to them, and SHALL make commands that change the installed state run one after another so concurrent commands do not interleave.
 
 #### Scenario: An interrupted download leaves nothing behind
 - **GIVEN** `go-dist install` is downloading a release
