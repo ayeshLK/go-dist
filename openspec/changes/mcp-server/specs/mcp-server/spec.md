@@ -23,7 +23,7 @@ Defines how go-dist serves its tools to a client that speaks the Model Context P
 
 #### Scenario: The server is killed
 - **WHEN** the server is killed without a chance to clean up
-- **THEN** on Linux the kernel stops the commands it started, and on other systems that is not guaranteed and is documented
+- **THEN** on Linux the kernel stops the `go` process the server started, though processes `go` itself started (a test binary, for example) are reparented and can survive; on other systems even that is not guaranteed; both limits are documented
 
 #### Scenario: Ids are echoed exactly
 - **WHEN** a client sends requests with a string id and with an integer id too large for a float

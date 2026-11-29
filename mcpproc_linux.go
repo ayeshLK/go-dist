@@ -18,8 +18,10 @@ package main
 
 import "syscall"
 
-// setParentDeath asks the kernel to kill the command if the server dies without
-// cleaning up (for example from SIGKILL), which a process group cannot do. The
+// setParentDeath asks the kernel to kill the go process if the server dies without
+// cleaning up (for example from SIGKILL), which a process group cannot do. It
+// reaches only the process the server started: what go started is reparented and
+// can run on. The
 // signal is tied to the parent thread, so the caller keeps its goroutine on one
 // thread until the command exits (see runGo).
 func setParentDeath(attr *syscall.SysProcAttr) { attr.Pdeathsig = syscall.SIGKILL }
