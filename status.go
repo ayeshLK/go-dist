@@ -75,7 +75,11 @@ func readOnlyStore() (*store, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &store{root: root, versions: filepath.Join(root, "versions"), bin: filepath.Join(root, "bin")}, nil
+	s := &store{root: root, versions: filepath.Join(root, "versions"), bin: filepath.Join(root, "bin")}
+	if storeTestHook != nil {
+		storeTestHook(s)
+	}
+	return s, nil
 }
 
 // buildStatus computes the report. It changes nothing.
