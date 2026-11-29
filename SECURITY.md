@@ -1,6 +1,6 @@
 # Security Policy
 
-`go-dist` downloads official Go release archives, verifies them against the SHA-256 in the official release metadata, and unpacks them into a user-owned directory. It does not edit shell or system configuration.
+`go-dist` downloads official Go release archives, verifies them against the SHA-256 in the official release metadata, and unpacks them into a user-owned directory. Unpacking is defensive even though the checksum already covers genuine releases: entries must lie inside the archive's `go/` directory, nothing is created beneath a symbolic link, every symbolic link must resolve inside that directory, only gzip-compressed tar archives are accepted, and file modes are stripped of setuid, setgid, sticky, and group or other write bits. A violation rejects the whole archive. It does not edit shell or system configuration.
 
 ## Verifying go-dist releases
 

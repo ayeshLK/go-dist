@@ -52,7 +52,7 @@ It prints `Resolved latest to Go 1.27.4` before downloading, then behaves exactl
 
 Installing a version that is already installed prints a warning on stderr and changes nothing, so it is safe to re-run in scripts. A successful exit from a re-run does **not** mean that version is the default; run `go-dist use <version>` to select it.
 
-Distributions, active state, and managed command links live under the user config directory: usually `~/.config/go-dist` on Linux and `~/Library/Application Support/go-dist` on macOS. Existing Go installations are left untouched. Installation downloads the official release archive and checks its SHA-256 against the official release metadata.
+Distributions, active state, and managed command links live under the user config directory: usually `~/.config/go-dist` on Linux and `~/Library/Application Support/go-dist` on macOS. Existing Go installations are left untouched. Installation downloads the official release archive and checks its SHA-256 against the official release metadata. The archive is then unpacked defensively: every entry must be inside the archive's `go/` directory, nothing is ever written through a symbolic link, symbolic links must resolve to somewhere inside that directory, and file modes are normalized (no setuid, setgid, or sticky bits, and no group or other write). An archive that breaks any of these is rejected as a whole and nothing is installed.
 
 ## List installed and available versions
 
