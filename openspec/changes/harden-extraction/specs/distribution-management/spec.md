@@ -3,7 +3,7 @@
 ## ADDED Requirements
 
 ### Requirement: Archives are extracted safely
-The CLI SHALL install only gzip-compressed tar release archives and SHALL extract them so that nothing is written outside the extraction directory, no entry is created beneath a symbolic link, every symbolic link in the result resolves to a path inside the extracted toolchain, and file modes cannot be unsafe or unusable. An archive that breaks any of these rules SHALL be rejected as a whole, installing nothing and leaving no files behind.
+The CLI SHALL install only gzip-compressed tar release archives, and SHALL reject as a whole, installing nothing and leaving no files behind, any archive that would write outside the toolchain directory it installs, leave a symbolic link pointing outside it, or carry unsafe file modes.
 
 #### Scenario: An entry path escapes the extraction directory
 - **GIVEN** a release archive with an entry whose path is absolute or climbs out of the extraction directory
@@ -16,12 +16,22 @@ The CLI SHALL install only gzip-compressed tar release archives and SHALL extrac
 - **THEN** the CLI reports an unsafe archive, writes nothing through the link, installs nothing, and leaves no scratch files behind
 
 #### Scenario: A symbolic link escapes the toolchain
-- **GIVEN** a release archive with a symbolic link that resolves to a path outside the extracted toolchain, directly or through a chain of other links
+- **GIVEN** a release archive with a symbolic link that resolves to a path outside the extracted toolchain, directly, through a chain of other links, or into another part of the archive
 - **WHEN** a user runs `go-dist install` for that release
 - **THEN** the CLI reports an unsafe archive, installs nothing, and leaves no scratch files behind
 
 #### Scenario: A symbolic link that cannot be resolved
 - **GIVEN** a release archive with a symbolic link whose target does not exist or that forms a loop
+- **WHEN** a user runs `go-dist install` for that release
+- **THEN** the CLI reports an unsafe archive, installs nothing, and leaves no scratch files behind
+
+#### Scenario: An entry lies outside the toolchain directory
+- **GIVEN** a release archive with an entry that is not inside the top-level `go` directory
+- **WHEN** a user runs `go-dist install` for that release
+- **THEN** the CLI reports an unsafe archive, installs nothing, and leaves no scratch files behind
+
+#### Scenario: The toolchain directory is a link
+- **GIVEN** a release archive whose top-level `go` entry is a symbolic link or anything other than a directory
 - **WHEN** a user runs `go-dist install` for that release
 - **THEN** the CLI reports an unsafe archive, installs nothing, and leaves no scratch files behind
 
