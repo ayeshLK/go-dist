@@ -152,6 +152,46 @@ rc=0; "$bin" exec "$PROJECT_VERSION" -- go bogus-subcommand >/dev/null 2>&1 || r
 rc=0; "$bin" use 9.9.9 >/dev/null 2>&1 || rc=$?
 [[ "$rc" -eq 3 ]] || { echo "use of an uninstalled version exited $rc, want 3" >&2; exit 1; }
 
+# MCP server: a client of each protocol era drives the built binary over standard
+# input and output. Everything on standard output must be a protocol message, the
+# tools must include go_dist_go, and a go command must run under the chosen
+# version without moving the default. The server's input stays open until the
+# replies are in, because closing it stops calls that are still running.
+mcp_in="$work/mcp.in"; mcp_out="$work/mcp.out"; mcp_err="$work/mcp.err"
+mkfifo "$mcp_in"
+"$bin" mcp < "$mcp_in" > "$mcp_out" 2> "$mcp_err" &
+mcp_pid=$!
+exec 7> "$mcp_in"
+mcp_send() { printf '%s\n' "$1" >&7; }
+mcp_wait() { # <id>: wait up to 60 seconds for the reply with that id
+  for _ in $(seq 1 600); do
+    grep -q "\"id\":$1," "$mcp_out" && return 0
+    sleep 0.1
+  done
+  echo "no MCP reply with id $1" >&2; cat "$mcp_out" "$mcp_err" >&2; return 1
+}
+stateless_meta='"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}'
+mcp_send '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"smoke","version":"1"}}}'
+mcp_wait 1
+mcp_send '{"jsonrpc":"2.0","method":"notifications/initialized"}'
+mcp_send '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}'
+mcp_send '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"go_dist_status","arguments":{"for":"exec"}}}'
+mcp_send "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/call\",\"params\":{\"name\":\"go_dist_go\",\"arguments\":{\"version\":\"$PROJECT_VERSION\",\"args\":[\"version\"],\"dir\":\"$work\"}}}"
+mcp_send "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"tools/list\",\"params\":{$stateless_meta}}"
+mcp_send "{\"jsonrpc\":\"2.0\",\"id\":6,\"method\":\"server/discover\",\"params\":{$stateless_meta}}"
+for id in 2 3 4 5 6; do mcp_wait "$id"; done
+exec 7>&-
+rc=0; wait "$mcp_pid" || rc=$?
+[[ "$rc" -eq 0 ]] || { echo "the MCP server exited $rc at end of input, want 0" >&2; exit 1; }
+if grep -qv '^{.*}$' "$mcp_out"; then echo "standard output holds more than protocol messages:" >&2; cat "$mcp_out" >&2; exit 1; fi
+grep -q '"protocolVersion":"2025-11-25"' "$mcp_out"
+grep -q '"name":"go_dist_go"' "$mcp_out"
+grep -q "go version go$PROJECT_VERSION " "$mcp_out"
+grep -q '"resultType":"complete"' "$mcp_out"
+grep -q '"supportedVersions"' "$mcp_out"
+[[ ! -s "$mcp_err" ]] || { echo "the MCP server wrote to standard error:" >&2; cat "$mcp_err" >&2; exit 1; }
+grep -qx "\* go$DEFAULT_VERSION" <<<"$("$bin" list --offline)"   # the default did not move
+
 # One full list call: both sections, installed versions are not repeated under
 # Available, and the newest stable release is marked exactly once.
 full_list="$("$bin" list)"
