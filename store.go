@@ -15,9 +15,6 @@
 package main
 
 import (
-	"archive/tar"
-	"archive/zip"
-	"compress/gzip"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -445,12 +442,7 @@ func (s *store) stage(v string) (*stagedToolchain, error) {
 		return nil, err
 	}
 	st := &stagedToolchain{root: filepath.Join(scratch, "go"), scratch: scratch}
-	if strings.HasSuffix(selected.Filename, ".zip") {
-		err = extractZip(s.context(), tmpName, scratch)
-	} else {
-		err = extractTarGz(s.context(), tmpName, scratch)
-	}
-	if err != nil {
+	if err = extractTarGz(s.context(), tmpName, scratch); err != nil {
 		st.discard()
 		return nil, s.cancelled(err)
 	}
@@ -595,7 +587,7 @@ func (s *store) provision(version string) (provisionResult, error) {
 func archiveFor(r release, goos, arch string) *artifact {
 	for i := range r.Files {
 		f := &r.Files[i]
-		if f.OS == goos && f.Arch == arch && (strings.HasSuffix(f.Filename, ".tar.gz") || strings.HasSuffix(f.Filename, ".zip")) {
+		if f.OS == goos && f.Arch == arch && strings.HasSuffix(f.Filename, ".tar.gz") {
 			return f
 		}
 	}
@@ -627,120 +619,4 @@ func fetchReleases(ctx context.Context, c *http.Client, url string) ([]release, 
 	var out []release
 	err = json.NewDecoder(r.Body).Decode(&out)
 	return out, err
-}
-func extractTarGz(ctx context.Context, file, dest string) error {
-	f, err := os.Open(file)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	gz, err := gzip.NewReader(f)
-	if err != nil {
-		return err
-	}
-	defer gz.Close()
-	tr := tar.NewReader(gz)
-	for {
-		if e := ctx.Err(); e != nil {
-			return e
-		}
-		h, e := tr.Next()
-		if e == io.EOF {
-			break
-		}
-		if e != nil {
-			return e
-		}
-		name := filepath.Clean(h.Name)
-		if name == "." || filepath.IsAbs(name) || name == ".." || strings.HasPrefix(name, ".."+string(filepath.Separator)) {
-			return errors.New("unsafe archive path")
-		}
-		p := filepath.Join(dest, name)
-		if !strings.HasPrefix(p, dest+string(filepath.Separator)) {
-			return errors.New("unsafe archive path")
-		}
-		switch h.Typeflag {
-		case tar.TypeDir:
-			if e = os.MkdirAll(p, os.FileMode(h.Mode)); e != nil {
-				return e
-			}
-		case tar.TypeReg, tar.TypeRegA:
-			if e = os.MkdirAll(filepath.Dir(p), 0755); e != nil {
-				return e
-			}
-			out, e := os.OpenFile(p, os.O_CREATE|os.O_EXCL|os.O_WRONLY, os.FileMode(h.Mode))
-			if e != nil {
-				return e
-			}
-			_, copyErr := io.Copy(out, tr)
-			closeErr := out.Close()
-			if copyErr != nil {
-				return copyErr
-			}
-			if closeErr != nil {
-				return closeErr
-			}
-		case tar.TypeSymlink:
-			if filepath.IsAbs(h.Linkname) {
-				return errors.New("unsafe archive symlink")
-			}
-			if e = os.MkdirAll(filepath.Dir(p), 0755); e != nil {
-				return e
-			}
-			if e = os.Symlink(h.Linkname, p); e != nil {
-				return e
-			}
-		default:
-			return fmt.Errorf("unsupported archive entry type %d", h.Typeflag)
-		}
-	}
-	return nil
-}
-func extractZip(ctx context.Context, file, dest string) error {
-	z, err := zip.OpenReader(file)
-	if err != nil {
-		return err
-	}
-	defer z.Close()
-	for _, f := range z.File {
-		if err = ctx.Err(); err != nil {
-			return err
-		}
-		name := filepath.Clean(filepath.FromSlash(f.Name))
-		if name == "." || filepath.IsAbs(name) || name == ".." || strings.HasPrefix(name, ".."+string(filepath.Separator)) {
-			return errors.New("unsafe archive path")
-		}
-		p := filepath.Join(dest, name)
-		if !strings.HasPrefix(p, dest+string(filepath.Separator)) {
-			return errors.New("unsafe archive path")
-		}
-		if f.FileInfo().IsDir() {
-			if err = os.MkdirAll(p, 0755); err != nil {
-				return err
-			}
-			continue
-		}
-		if err = os.MkdirAll(filepath.Dir(p), 0755); err != nil {
-			return err
-		}
-		in, e := f.Open()
-		if e != nil {
-			return e
-		}
-		out, e := os.OpenFile(p, os.O_CREATE|os.O_EXCL|os.O_WRONLY, f.Mode())
-		if e != nil {
-			in.Close()
-			return e
-		}
-		_, copyErr := io.Copy(out, in)
-		in.Close()
-		closeErr := out.Close()
-		if copyErr != nil {
-			return copyErr
-		}
-		if closeErr != nil {
-			return closeErr
-		}
-	}
-	return nil
 }
