@@ -1,0 +1,29 @@
+# go-dist shell integration, printed by: go-dist init zsh
+__godist_bin='/home/me/.go-dist/bin'
+__godist_exe='/home/me/.local/bin/go-dist'
+__godist_front() {
+  __godist_rest=":$PATH:"
+  while :; do
+    case $__godist_rest in
+      *":$__godist_bin:"*) __godist_rest="${__godist_rest%%":$__godist_bin:"*}:${__godist_rest#*":$__godist_bin:"}" ;;
+      *) break ;;
+    esac
+  done
+  __godist_rest="${__godist_rest#:}"
+  __godist_rest="${__godist_rest%:}"
+  PATH="$__godist_bin${__godist_rest:+:$__godist_rest}"
+  export PATH
+  hash -r 2>/dev/null || true
+  unset __godist_rest
+}
+__godist_front
+GODIST_INIT=1
+export GODIST_INIT
+go-dist() {
+  "$__godist_exe" "$@"
+  __godist_status=$?
+  case "$1" in
+    use|install|uninstall) __godist_front ;;
+  esac
+  return "$__godist_status"
+}

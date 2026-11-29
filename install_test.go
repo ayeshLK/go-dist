@@ -225,7 +225,8 @@ func TestInstallCommandMessages(t *testing.T) {
 	var out, errOut bytes.Buffer
 
 	// First install: no previous default, PATH guidance after the default message.
-	if err := installCommand(s, "go1.88.6", &out, &errOut, "/usr/bin"); err != nil {
+	pinShell(t, "zsh")
+	if err := installCommand(s, "go1.88.6", &out, &errOut, t.TempDir()); err != nil {
 		t.Fatal(err)
 	}
 	text := out.String()
@@ -233,7 +234,7 @@ func TestInstallCommandMessages(t *testing.T) {
 		t.Fatalf("first install output = %q", text)
 	}
 	using := strings.Index(text, "Using Go 1.88.6 as the machine-wide default\n")
-	guidance := strings.Index(text, "Add "+s.bin+" to PATH")
+	guidance := strings.Index(text, s.bin+" is not on your PATH")
 	if using < 0 || guidance < using {
 		t.Fatalf("expected the default message before PATH guidance: %q", text)
 	}
@@ -778,17 +779,19 @@ func TestProjectInstallPathGuidance(t *testing.T) {
 	s, _ := fakeFeed(t, feedEntry{version: "1.88.6"}, feedEntry{version: "1.89.1"})
 	mustInstall(t, s, "1.88.6")
 	dir := projectDir(t, "module x\n\ngo 1.89.1\n")
-	out, _, err := runProject(t, s, dir, projectEnv{}, "/usr/bin")
+	pinShell(t, "zsh")
+	empty := t.TempDir()
+	out, _, err := runProject(t, s, dir, projectEnv{}, empty)
 	if err != nil {
 		t.Fatal(err)
 	}
-	requireContains(t, "stdout", out, "Add "+s.bin+" to PATH")
+	requireContains(t, "stdout", out, s.bin+" is not on your PATH", "add go-dist to your shell profile")
 	// Already installed, still guided: Go finds the toolchain only through PATH.
-	out, _, err = runProject(t, s, dir, projectEnv{}, "/usr/bin")
+	out, _, err = runProject(t, s, dir, projectEnv{}, empty)
 	if err != nil {
 		t.Fatal(err)
 	}
-	requireContains(t, "second stdout", out, "Add "+s.bin+" to PATH")
+	requireContains(t, "second stdout", out, s.bin+" is not on your PATH")
 	out, _, err = runProject(t, s, dir, projectEnv{}, s.bin)
 	if err != nil || strings.Contains(out, "to PATH") {
 		t.Fatalf("no guidance expected when bin is on PATH: %q, %v", out, err)
