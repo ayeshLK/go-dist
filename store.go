@@ -426,7 +426,7 @@ func (s *store) stage(v string) (*stagedToolchain, error) {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, unavailable(fmt.Errorf("download %s: %s", url, resp.Status))
+		return nil, httpFailure(resp.StatusCode, fmt.Errorf("download %s: %s", url, resp.Status))
 	}
 	if err = s.ensureTmp(); err != nil {
 		return nil, err
@@ -628,7 +628,7 @@ func fetchReleases(ctx context.Context, c *http.Client, url string) ([]release, 
 	}
 	defer r.Body.Close()
 	if r.StatusCode != 200 {
-		return nil, fmt.Errorf("fetch release list: %s", r.Status)
+		return nil, httpFailure(r.StatusCode, fmt.Errorf("fetch release list: %s", r.Status))
 	}
 	var out []release
 	err = json.NewDecoder(r.Body).Decode(&out)

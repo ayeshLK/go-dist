@@ -201,19 +201,22 @@ Example:
 A read-only report. It shows the go-dist home, the installed versions and the
 default; which go a command run from this environment would use and whether it
 is the managed one; and, inside a Go module or workspace, what the project
-requires and whether that is installed. Each problem comes with the command
-that fixes it.
+requires and whether Go would find it (installed, with its go<version> command).
+Each problem comes with the command that fixes it.
 
 Notes:
   - It changes nothing: it creates no go-dist home and removes no leftovers.
   - Exit status 0 means no problem was found and 5 means at least one was; the
-    whole report is printed either way.
+    whole report is on standard output either way. At 5 a one-line note also
+    goes to standard error; it is not a failure to diagnose.
   - --for exec does not count the shell: exec sets its own PATH, so another go
-    first on PATH is reported but is not a problem for it.
-  - Without a default, another go on PATH is not a problem either.
+    first on PATH is reported but is not a problem for it. It also only needs
+    the toolchain installed, not its go<version> command.
+  - With no default set there is no managed go to expect, so the shell is never
+    a problem; exit 0 then does not mean go works, so read shell.go.
   - --json prints one object: schema, ok, shell_ok, project_ok, version, home,
     default, installed, shell (go, managed, fix) and project (file, requires,
-    satisfied, fix, note; null outside a project).
+    installed, satisfied, fix, note; null outside a project).
 
 Example:
   go-dist status

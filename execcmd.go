@@ -84,7 +84,10 @@ func execCommand(ctx context.Context, args []string, errOut io.Writer, pathEnv s
 	}
 
 	goroot := filepath.Join(ro.versions, v)
-	path := filepath.Join(goroot, "bin") + string(os.PathListSeparator) + pathEnv
+	path := filepath.Join(goroot, "bin")
+	if pathEnv != "" { // an empty element would put the current directory on the command's PATH
+		path += string(os.PathListSeparator) + pathEnv
+	}
 	env := execEnvironment(os.Environ(), path, goroot)
 
 	// Look the command up on the PATH it will run with, so "go" is the chosen

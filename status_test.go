@@ -160,7 +160,7 @@ func TestStatusShellFixIsTheGuidanceText(t *testing.T) {
 	inDir(t, t.TempDir())
 	other := otherGoDir(t)
 	pathEnv := joinPath(other, s.bin)
-	st, err := buildStatus(s, pathEnv, t.TempDir(), projectEnv{})
+	st, err := buildStatus(s, pathEnv, t.TempDir(), projectEnv{}, false)
 	if err != nil || st.Shell.Fix == nil {
 		t.Fatalf("err %v, fix %v", err, st.Shell.Fix)
 	}
@@ -212,6 +212,7 @@ func TestStatusProjectSection(t *testing.T) {
 	if err := os.Chmod(filepath.Join(s.versions, "1.27.0", "bin", "go"), 0755); err != nil {
 		t.Fatal(err)
 	}
+	symlink(t, "../versions/1.27.0/bin/go", filepath.Join(s.bin, "go1.27.0")) // what install creates
 	out, code, _ = runStatus(t, pathEnv)
 	if code != 0 || !strings.Contains(out, "requires Go 1.27.0  OK") {
 		t.Fatalf("installed: status %d\n%s", code, out)
@@ -294,5 +295,56 @@ func TestStatusUsageErrors(t *testing.T) {
 		if err == nil || code != statusUsage || out != "" {
 			t.Errorf("status %v: code %d, err %v, stdout %q", args, code, err, out)
 		}
+	}
+}
+
+func TestStatusJSONForAHomeWithNothingInstalled(t *testing.T) {
+	home := filepath.Join(t.TempDir(), ".go-dist")
+	if err := os.MkdirAll(filepath.Join(home, "versions"), 0755); err != nil { // exists, but empty
+		t.Fatal(err)
+	}
+	t.Setenv("GODIST_HOME", home)
+	t.Setenv("GOWORK", "")
+	inDir(t, t.TempDir())
+	out, code, err := runStatus(t, t.TempDir(), "--json")
+	if err != nil || code != 0 {
+		t.Fatalf("status %d, err %v", code, err)
+	}
+	if !strings.Contains(out, `"installed": []`) || strings.Contains(out, `"installed": null`) {
+		t.Fatalf("an empty home must report an empty array:\n%s", out)
+	}
+	var got statusJSON
+	decodeOnly(t, out, &got)
+	if got.Default != nil || !got.ShellOK || got.Shell.Go != nil || got.Shell.Fix != nil || got.Project != nil || !got.OK {
+		t.Fatalf("no default and no go: shell is not a problem, and says so with nulls: %+v", got)
+	}
+}
+
+func TestStatusSatisfiedMeansGoWouldFindTheToolchain(t *testing.T) {
+	s := statusStore(t)
+	pathEnv := joinPath(s.bin, "/usr/bin")
+	stubVersions(t, s, "1.27.0") // installed, but with no go1.27.0 command in bin
+	if err := os.Chmod(filepath.Join(s.versions, "1.27.0", "bin", "go"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	inDir(t, writeModule(t, "go 1.27.0"))
+	out, code, _ := runStatus(t, pathEnv, "--json")
+	var got statusJSON
+	decodeOnly(t, out, &got)
+	if code != statusProblem || got.Project == nil || !got.Project.Installed || got.Project.Satisfied || got.Project.Fix == nil {
+		t.Fatalf("installed but not findable: status %d, %+v", code, got.Project)
+	}
+	// For exec only the toolchain matters, so this is fine and needs no fix.
+	out, code, _ = runStatus(t, pathEnv, "--json", "--for", "exec")
+	decodeOnly(t, out, &got)
+	if code != 0 || !got.ProjectOK || got.Project.Fix != nil || got.Project.Satisfied {
+		t.Fatalf("for exec: status %d, %+v", code, got.Project)
+	}
+	// Once its command exists, Go can find it.
+	symlink(t, "../versions/1.27.0/bin/go", filepath.Join(s.bin, "go1.27.0"))
+	out, code, _ = runStatus(t, pathEnv, "--json")
+	decodeOnly(t, out, &got)
+	if code != 0 || !got.Project.Satisfied || !got.Project.Installed {
+		t.Fatalf("findable: status %d, %+v", code, got.Project)
 	}
 }

@@ -65,6 +65,10 @@ func unavailable(err error) error {
 	if err == nil || err == context.Canceled {
 		return err
 	}
+	var se *statusError
+	if errors.As(err, &se) {
+		return err // already classified, for example an HTTP status that will not succeed on retry
+	}
 	return withStatus(statusUnavailable, err)
 }
 
@@ -78,4 +82,17 @@ func exitStatus(err error) int {
 		return se.code
 	}
 	return statusFailure
+}
+
+// httpFailure classifies an unexpected HTTP status: a server error, a timeout, or
+// rate limiting may succeed on retry (4); a missing resource will not (6); any
+// other client error is a plain failure (1).
+func httpFailure(code int, err error) error {
+	switch {
+	case code >= 500 || code == 408 || code == 429:
+		return withStatus(statusUnavailable, err)
+	case code == 404 || code == 410:
+		return withStatus(statusNoRelease, err)
+	}
+	return withStatus(statusFailure, err)
 }

@@ -41,7 +41,7 @@ Defines the read-only report that tells a person or an agent whether `go` will d
 - **THEN** the report says no `go` is found and gives the fix
 
 ### Requirement: Report what the project requires
-Inside a Go module or workspace, `go-dist status` SHALL report which file decides the toolchain, the version it requires by the same rules the CLI uses for project installation, and whether Go would find it installed. When the requirement is not met it SHALL give the command that fixes it. Outside a project it SHALL say so and report no project problem.
+Inside a Go module or workspace, `go-dist status` SHALL report which file decides the toolchain, the version it requires by the same rules the CLI uses for project installation, whether that toolchain is installed, and whether Go would find it, which also needs its `go<version>` command to exist. When the requirement is not met it SHALL give the command that fixes it. Outside a project it SHALL say so and report no project problem.
 
 #### Scenario: The requirement is installed
 - **GIVEN** the project requires Go 1.26.2 and it is installed
@@ -53,12 +53,22 @@ Inside a Go module or workspace, `go-dist status` SHALL report which file decide
 - **WHEN** a user runs `go-dist status` in the project
 - **THEN** the report names the version, marks it as a problem, and gives `go-dist install` as the fix
 
+#### Scenario: Installed but not findable
+- **GIVEN** the required toolchain is installed but its `go<version>` command is missing
+- **WHEN** a user runs `go-dist status` in the project
+- **THEN** the report marks the project as a problem with `go-dist install` as the fix, and with `--for exec` it is not a problem, because exec needs only the toolchain
+
 #### Scenario: Outside a project
 - **WHEN** a user runs `go-dist status` outside any Go module or workspace
 - **THEN** the report says there is no project and lists no project problem
 
 ### Requirement: The exit status says whether a problem was found
 `go-dist status` SHALL exit 0 when it found no problem, 5 when it found at least one (still printing the full report), and a failure status only when it could not produce a report. It SHALL report separately whether the shell is fine and whether the project is fine, and with `--for exec` SHALL still report the shell section but not count it as a problem, because `go-dist exec` does not depend on the shell's `PATH`.
+
+#### Scenario: No default set
+- **GIVEN** no default is set, whatever `go` is or is not on `PATH`
+- **WHEN** a user runs `go-dist status`
+- **THEN** the shell is not counted as a problem and the report says which `go`, if any, is on `PATH`
 
 #### Scenario: Healthy
 - **WHEN** the shell runs the managed `go` and the project requirement is met

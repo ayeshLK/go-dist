@@ -41,7 +41,8 @@ type shellJSON struct {
 type projectJSON struct {
 	File      string  `json:"file"`
 	Requires  *string `json:"requires"`
-	Satisfied bool    `json:"satisfied"`
+	Installed bool    `json:"installed"` // the required toolchain is present (all that exec needs)
+	Satisfied bool    `json:"satisfied"` // Go would also find it: its go<version> command exists
 	Fix       *string `json:"fix"`
 	Note      *string `json:"note"`
 }
@@ -78,10 +79,10 @@ func readOnlyStore() (*store, error) {
 }
 
 // buildStatus computes the report. It changes nothing.
-func buildStatus(s *store, pathEnv, dir string, env projectEnv) (statusJSON, error) {
+func buildStatus(s *store, pathEnv, dir string, env projectEnv, forExec bool) (statusJSON, error) {
 	st := statusJSON{Schema: jsonSchema, Version: cliVersion, Home: s.root, Installed: []string{}}
 	if names, err := s.installedNames(); err == nil {
-		st.Installed = names
+		st.Installed = append([]string{}, names...) // never null: an empty home is an empty array
 	}
 	st.Default = strPtr(s.installedDefault())
 
@@ -107,30 +108,40 @@ func buildStatus(s *store, pathEnv, dir string, env projectEnv) (statusJSON, err
 	case err == nil:
 		setting := parseToolchainSetting(env.gotoolchain)
 		sel := selectToolchain(pf, s.toolchainBase(setting))
-		p := &projectJSON{File: pf.Path, Requires: strPtr(sel.Required), Satisfied: true}
+		p := &projectJSON{File: pf.Path, Requires: strPtr(sel.Required), Installed: true, Satisfied: true}
 		switch {
 		case setting.Warn != "":
 			p.Note = strPtr(setting.Warn)
 		case sel.Outcome == outcomeInstall:
 			p.Requires = strPtr(sel.Version)
-			p.Satisfied = false
+			p.Installed, p.Satisfied = false, false
 			for _, n := range st.Installed {
 				if n == sel.Version {
-					p.Satisfied = true
+					p.Installed = true
 				}
+			}
+			// Go finds the toolchain as a go<version> command, which install
+			// creates and repairs.
+			if _, err := os.Stat(filepath.Join(s.bin, "go"+sel.Version)); p.Installed && err == nil {
+				p.Satisfied = true
 			}
 			if !p.Satisfied {
 				p.Fix = strPtr("go-dist install")
 			}
 		case sel.Outcome == outcomeSwitchingOff:
 			p.Requires = strPtr(sel.Version)
-			p.Satisfied = false
+			p.Installed, p.Satisfied = false, false
 			p.Fix = strPtr(fmt.Sprintf("go-dist install %s", sel.Version))
 			p.Note = strPtr(fmt.Sprintf("%s has %s and toolchain default, so Go will not switch to Go %s", pf.Path, sel.Source, sel.Version))
 		}
 		st.Project = p
-		st.ProjectOK = p.Satisfied
-	case err == errNoProject:
+		// For exec only the toolchain itself matters; its go<version> command is
+		// what Go uses to switch, which exec never does.
+		st.ProjectOK = p.Satisfied || (forExec && p.Installed)
+		if forExec && p.Installed && !p.Satisfied {
+			p.Fix = nil
+		}
+	case errors.Is(err, errNoProject):
 		// no project: nothing to report
 	default:
 		return st, err
@@ -211,7 +222,7 @@ func statusCommand(args []string, out io.Writer, pathEnv string) error {
 	if err != nil {
 		return err
 	}
-	st, err := buildStatus(s, pathEnv, cwd, projectEnv{gowork: os.Getenv("GOWORK"), gotoolchain: os.Getenv("GOTOOLCHAIN")})
+	st, err := buildStatus(s, pathEnv, cwd, projectEnv{gowork: os.Getenv("GOWORK"), gotoolchain: os.Getenv("GOTOOLCHAIN")}, *forWhat == "exec")
 	if err != nil {
 		return err
 	}

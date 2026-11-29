@@ -18,6 +18,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -185,5 +186,48 @@ func TestADownloadThatCannotStartExitsFour(t *testing.T) {
 		if _, err := s.install("1.88.7"); exitStatus(err) != statusUnavailable {
 			t.Errorf("%s: status %d, err %v; want %d", name, exitStatus(err), err, statusUnavailable)
 		}
+	}
+}
+
+func TestHTTPStatusesAreClassifiedByWhetherRetryHelps(t *testing.T) {
+	for _, tc := range []struct {
+		code int
+		want int
+	}{
+		{500, statusUnavailable}, {502, statusUnavailable}, {503, statusUnavailable}, {408, statusUnavailable}, {429, statusUnavailable},
+		{404, statusNoRelease}, {410, statusNoRelease}, {400, statusFailure}, {401, statusFailure}, {403, statusFailure},
+	} {
+		code := tc.code
+		fail := func(r *http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: code, Status: fmt.Sprintf("%d x", code), Header: http.Header{}, Body: io.NopCloser(strings.NewReader("")), Request: r}, nil
+		}
+		// the release list
+		s := fakeReleaseStore(t, "1.88.7")
+		s.httpClient = &http.Client{Transport: roundTripFunc(fail)}
+		if _, err := s.latest(); exitStatus(err) != tc.want {
+			t.Errorf("release list %d: status %d, want %d (%v)", code, exitStatus(err), tc.want, err)
+		}
+		// the archive
+		s = fakeReleaseStore(t, "1.88.7")
+		if _, err := s.releaseList(); err != nil {
+			t.Fatal(err)
+		}
+		inner := s.httpClient.Transport
+		s.httpClient = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			if strings.HasSuffix(r.URL.Path, ".tar.gz") {
+				return fail(r)
+			}
+			return inner.RoundTrip(r)
+		})}
+		if _, err := s.install("1.88.7"); exitStatus(err) != tc.want {
+			t.Errorf("archive %d: status %d, want %d (%v)", code, exitStatus(err), tc.want, err)
+		}
+	}
+}
+
+func TestAnAlreadyClassifiedErrorKeepsItsStatus(t *testing.T) {
+	inner := withStatus(statusNoRelease, errors.New("x"))
+	if exitStatus(unavailable(inner)) != statusNoRelease {
+		t.Fatal("unavailable must not override an existing classification")
 	}
 }

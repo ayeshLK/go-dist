@@ -365,3 +365,30 @@ func TestExecSetsEachVariableExactlyOnce(t *testing.T) {
 		}
 	}
 }
+
+func TestExecWithAnEmptyPathDoesNotPutTheCurrentDirectoryOnTheCommandsPath(t *testing.T) {
+	s := execStore(t)
+	r := runDist(t, s.root, []string{"PATH="}, t.TempDir(), "exec", "1.25.0", "--", "/usr/bin/env")
+	var path string
+	for _, line := range strings.Split(r.stdout, "\n") {
+		if strings.HasPrefix(line, "PATH=") {
+			path = strings.TrimPrefix(line, "PATH=")
+		}
+	}
+	if want := filepath.Join(s.versions, "1.25.0", "bin"); path != want {
+		t.Fatalf("PATH = %q, want exactly %q (no empty element)", path, want)
+	}
+}
+
+func TestExecAProcessThatCannotBeReplacedIsStatus126(t *testing.T) {
+	s := execStore(t)
+	t.Setenv("GODIST_HOME", s.root)
+	old := execProcess
+	execProcess = func(string, []string, []string) error { return syscall.ENOEXEC }
+	defer func() { execProcess = old }()
+	var out, errOut bytes.Buffer
+	err := run([]string{"exec", "1.25.0", "--", "go", "version"}, &out, &errOut, "/usr/bin")
+	if exitStatus(err) != statusNotExecutable {
+		t.Fatalf("status %d, err %v", exitStatus(err), err)
+	}
+}
