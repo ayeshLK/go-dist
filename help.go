@@ -262,9 +262,9 @@ func helpRequest(args []string, out io.Writer) (handled bool, err error) {
 				printHelpTopic(out, t)
 				return true, nil
 			}
-			return true, fmt.Errorf("no help for %q; the commands are: %s", args[1], strings.Join(helpTopicNames(), ", "))
+			return true, usageErrorf("no help for %q; the commands are: %s", args[1], strings.Join(helpTopicNames(), ", "))
 		}
-		return true, fmt.Errorf("usage: go-dist help [command]")
+		return true, usageError("usage: go-dist help [command]")
 	}
 	if t := findHelpTopic(args[0]); t != nil {
 		for _, a := range args[1:] {

@@ -84,7 +84,7 @@ func execute(cmd func(context.Context) error, errOut io.Writer, sigs <-chan os.S
 		return 0
 	case sig == nil:
 		fmt.Fprintln(errOut, "go-dist:", err)
-		return 1
+		return exitStatus(err)
 	case err == nil:
 		fmt.Fprintln(errOut, "go-dist: interrupted after the change was already being applied; it completed")
 	case err == context.Canceled:
@@ -105,7 +105,7 @@ func runContext(ctx context.Context, args []string, out, errOut io.Writer, pathE
 	}
 	if args[0] == "version" {
 		if len(args) != 1 {
-			return errors.New("usage: go-dist version")
+			return usageError("usage: go-dist version")
 		}
 		_, err := fmt.Fprintf(out, "go-dist %s\n", cliVersion)
 		return err
@@ -120,10 +120,10 @@ func runContext(ctx context.Context, args []string, out, errOut io.Writer, pathE
 		fs := flag.NewFlagSet("install", flag.ContinueOnError)
 		fs.SetOutput(errOut)
 		if err := fs.Parse(args[1:]); err != nil {
-			return err
+			return withStatus(statusUsage, err)
 		}
 		if fs.NArg() > 1 {
-			return errors.New("usage: go-dist install [<version>|latest]")
+			return usageError("usage: go-dist install [<version>|latest]")
 		}
 		if fs.NArg() == 1 && fs.Arg(0) != "latest" {
 			if _, err := parseVersion(fs.Arg(0)); err != nil {
@@ -155,7 +155,7 @@ func runContext(ctx context.Context, args []string, out, errOut io.Writer, pathE
 	case "uninstall":
 		// A flag-looking argument is a usage error, not a version name.
 		if len(args) != 2 || strings.HasPrefix(args[1], "-") {
-			return errors.New("usage: go-dist uninstall <version>")
+			return usageError("usage: go-dist uninstall <version>")
 		}
 		version, err := parseVersion(args[1])
 		if err != nil {
@@ -170,7 +170,7 @@ func runContext(ctx context.Context, args []string, out, errOut io.Writer, pathE
 		return initCommand(args[1:], os.Getenv("SHELL"), out)
 	case "use":
 		if len(args) != 2 {
-			return errors.New("usage: go-dist use <version>")
+			return usageError("usage: go-dist use <version>")
 		}
 		version, err := parseVersion(args[1])
 		if err != nil {
@@ -186,7 +186,7 @@ func runContext(ctx context.Context, args []string, out, errOut io.Writer, pathE
 		fmt.Fprintf(out, "Using Go %s as the machine-wide default\n", version)
 		return store.pathGuidance(out, pathEnv, guidanceDefault)
 	default:
-		return fmt.Errorf("unknown command %q; run 'go-dist --help' for usage", args[0])
+		return usageErrorf("unknown command %q; run 'go-dist --help' for usage", args[0])
 	}
 }
 
@@ -230,7 +230,7 @@ func parseListArgs(args []string) (offline bool, err error) {
 	fs.SetOutput(io.Discard)
 	off := fs.Bool("offline", false, "")
 	if err := fs.Parse(args); err != nil || fs.NArg() > 0 {
-		return false, errors.New("usage: go-dist list [--offline]")
+		return false, usageError("usage: go-dist list [--offline]")
 	}
 	return *off, nil
 }
@@ -310,7 +310,7 @@ type projectEnv struct{ gowork, gotoolchain string }
 func installProjectCommand(store *store, dir string, env projectEnv, out, errOut io.Writer, pathEnv string) error {
 	pf, err := findProjectFile(dir, env.gowork)
 	if errors.Is(err, errNoProject) {
-		return errors.New("usage: go-dist install <version>; with no version it must run inside a Go module or workspace, to install the toolchain that project requires")
+		return usageError("usage: go-dist install <version>; with no version it must run inside a Go module or workspace, to install the toolchain that project requires")
 	}
 	if err != nil {
 		return err

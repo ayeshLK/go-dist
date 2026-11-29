@@ -15,7 +15,6 @@
 package main
 
 import (
-	"fmt"
 	"strings"
 )
 
@@ -33,11 +32,11 @@ func parseVersion(s string) (string, error) {
 	// Match the cleaned text itself: parseGoVersionOrdered would strip a second "go".
 	m := goVersionRE.FindStringSubmatch(v)
 	if m == nil || !strings.Contains(v, ".") {
-		return "", fmt.Errorf("invalid Go version %q", v)
+		return "", usageErrorf("invalid Go version %q", v)
 	}
 	gv, _ := parseGoVersionOrdered(v)
 	if gv.major == 1 && gv.minor >= 21 && gv.patch < 0 && gv.kind == "" {
-		return "", fmt.Errorf("invalid Go version %q: it is not a release, which from Go 1.21 needs a patch number (for example %s.0); run 'go-dist list' to see what is available", v, v)
+		return "", usageErrorf("invalid Go version %q: it is not a release, which from Go 1.21 needs a patch number (for example %s.0); run 'go-dist list' to see what is available", v, v)
 	}
 	return v, nil
 }

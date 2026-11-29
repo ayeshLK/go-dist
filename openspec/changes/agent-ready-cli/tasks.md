@@ -1,10 +1,10 @@
 ## 0. Branch
 
-- [ ] 0.1 Create or switch to a dedicated feature branch before editing implementation files. Verify the active branch with `git branch --show-current` and keep commits on it for review through a pull request targeting `master`.
+- [x] 0.1 Create or switch to a dedicated feature branch before editing implementation files. Verify the active branch with `git branch --show-current` and keep commits on it for review through a pull request targeting `master`.
 
 ## 1. Exit statuses
 
-- [ ] 1.1 Add sentinel errors for usage or invalid argument, not installed, and unavailable (network), wrap them where the conditions arise (`parseVersion` and argument checks, the not-installed checks in `use`, the release-list and download transport and HTTP failures as 4, the list-loaded-but-no-such-release or no-archive-for-this-platform case as 6, a checksum mismatch left at 1) without changing any message, and map errors to statuses in `execute` (2, 3, 4, else 1; signals as today), with 5 reserved for `status`. Add Go tests: every case in the `machine-readable-output` spec (usage error, invalid version, not installed, network unavailable via a failing transport, no such release, checksum mismatch, unchanged 0, 130, 143) and that no message text changed. Mutation-check each mapping. Verify `go test ./...` and `make check` pass.
+- [x] 1.1 Add sentinel errors for usage or invalid argument, not installed, and unavailable (network), wrap them where the conditions arise (`parseVersion` and argument checks, the not-installed checks in `use`, the release-list and download transport and HTTP failures as 4, the list-loaded-but-no-such-release or no-archive-for-this-platform case as 6, a checksum mismatch left at 1) without changing any message, and map errors to statuses in `execute` (2, 3, 4, else 1; signals as today), with 5 reserved for `status`. Add Go tests: every case in the `machine-readable-output` spec (usage error, invalid version, not installed, network unavailable via a failing transport, no such release, checksum mismatch, unchanged 0, 130, 143) and that no message text changed. Mutation-check each mapping. Verify `go test ./...` and `make check` pass.
 
 ## 2. JSON output
 

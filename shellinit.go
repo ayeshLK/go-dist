@@ -16,7 +16,6 @@ package main
 
 import (
 	"bytes"
-	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -148,7 +147,7 @@ func shellInitCode(shell, bin, exe string) (string, error) {
 // and prints nothing at all if anything fails.
 func initCommand(args []string, shellEnv string, out io.Writer) error {
 	if len(args) > 1 {
-		return errors.New("usage: go-dist init [" + strings.Join(supportedShells, "|") + "]")
+		return usageError("usage: go-dist init [" + strings.Join(supportedShells, "|") + "]")
 	}
 	shell := ""
 	if len(args) == 1 {
@@ -169,7 +168,7 @@ func initCommand(args []string, shellEnv string, out io.Writer) error {
 				what += fmt.Sprintf(" (%s)", shellEnv)
 			}
 		}
-		return fmt.Errorf("cannot print shell code for %s; supported shells: %s (use sh for other POSIX shells such as dash)", what, strings.Join(supportedShells, ", "))
+		return usageErrorf("cannot print shell code for %s; supported shells: %s (use sh for other POSIX shells such as dash)", what, strings.Join(supportedShells, ", "))
 	}
 	home, err := goDistHome()
 	if err != nil {
