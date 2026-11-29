@@ -20,6 +20,10 @@ A new `parseVersion(s string) (string, error)` trims whitespace, removes one lea
 
 Alternative: keep `cleanVersion` and add the dot check everywhere. Rejected: it leaves two rules and keeps `install .hidden` reaching the network on any name the blacklist forgets.
 
+### Ordering once a patch and a prerelease coexist
+
+`compareGoVersions` orders by major, minor, patch, then `strings.Compare` on the prerelease kind, so an empty kind (a release) sorts before `rc`. That is right for a language version with no patch (`1.21 < 1.21rc1`, as Go orders them) but wrong once a patch is present: `1.9.2` would sort below `1.9.2rc2`. Accepting `1.9.2rc2` makes that case reachable (it feeds `list` ordering, `nextDefault`, and the project comparisons), so the kind comparison depends on whether a patch is present: with a patch, a release sorts after its prereleases (`1.9.2rc2 < 1.9.2`); without one it keeps today's order.
+
 ### The hint for a missing patch component
 
 From Go 1.21 on, a release always has a patch (`1.21.0`), so `1.26` can never be downloaded. `parseVersion` itself stays purely syntactic; `install`, `use`, and `uninstall` ask a small helper whether the parsed version is a 1.21-or-later version with no patch and no prerelease and, if so, return the hint error. Release candidates such as `1.27rc1` have no patch and are real releases, and versions before 1.21 (`1.20`) are real releases, so both pass through. `uninstall` reports the same invalid-version error with the hint, not a "not installed" warning: no directory can exist under a name that is never a release, so there is nothing to converge on. The hint says what to type, not what the newest patch is, because that needs the network.
