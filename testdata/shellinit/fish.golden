@@ -13,7 +13,7 @@ end
 __godist_front
 set -gx GODIST_INIT 1
 function go-dist
-    $__godist_exe $argv
+    command $__godist_exe $argv
     set -l code $status
     switch "$argv[1]"
         case use install uninstall

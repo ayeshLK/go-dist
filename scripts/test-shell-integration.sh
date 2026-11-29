@@ -102,7 +102,7 @@ run_in() {
   local shell="$1" path="$2" script="$3" exe code init
   exe="$shell"; [[ "$shell" == /* ]] || exe="$(command -v "$shell")"
   code="$(code_for "$shell")"
-  if [[ "$(shell_name "$shell")" == fish ]]; then init='$GDBIN init fish | source'; else init='eval "$("$GDBIN" init '"$code"')"'; fi
+  if [[ "$(shell_name "$shell")" == fish ]]; then init='command $GDBIN init fish | source'; else init='eval "$("$GDBIN" init '"$code"')"'; fi
   script="${script//@INIT@/$init}"
   case "$(shell_name "$shell")" in
     bash) set -- --noprofile --norc -c "$script" ;;
@@ -123,7 +123,7 @@ for shell in "${shells[@]}"; do
 
   # The go-dist directory is not on PATH, and the managed go loses to another go until the code runs.
   if ((fishy)); then
-    out="$(run_in "$shell" "$other:$base_path" 'echo before=(go); echo gd=(command -v go-dist); @INIT@; echo after=(go); echo first=$PATH[1]; echo init=$GODIST_INIT; echo exported=(env | grep -c "^GODIST_INIT=1$"); echo where=(command -v go)')"
+    out="$(run_in "$shell" "$other:$base_path" 'echo before=(go); echo gd=(command -v go-dist); @INIT@; echo after=(go); echo first=$PATH[1]; echo init=$GODIST_INIT; echo exported=(env | grep -c "^GODIST_INIT=1\$"); echo where=(command -v go)')"
   else
     out="$(run_in "$shell" "$other:$base_path" 'echo "before=$(go)"; echo "gd=$(command -v go-dist || true)"; @INIT@; echo "after=$(go)"; echo "first=${PATH%%:*}"; echo "init=$GODIST_INIT"; echo "exported=$(env | grep -c "^GODIST_INIT=1$" || true)"; echo "where=$(command -v go)"')"
   fi
