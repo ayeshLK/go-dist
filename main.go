@@ -15,14 +15,18 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
+	"syscall"
 )
 
 // cliVersion is the go-dist release version. Release builds set it with
@@ -30,13 +34,72 @@ import (
 var cliVersion = "0.0.0-dev"
 
 func main() {
-	if err := run(os.Args[1:], os.Stdout, os.Stderr, os.Getenv("PATH")); err != nil {
-		fmt.Fprintln(os.Stderr, "go-dist:", err)
-		os.Exit(1)
+	sigs := make(chan os.Signal, 2)
+	signal.Notify(sigs, syscall.SIGINT, syscall.SIGTERM)
+	cmd := func(ctx context.Context) error {
+		return runContext(ctx, os.Args[1:], os.Stdout, os.Stderr, os.Getenv("PATH"))
 	}
+	os.Exit(execute(cmd, os.Stderr, sigs, os.Exit))
+}
+
+// signalExitCode is the conventional shell exit status for a process ended by
+// the signal: 128 plus its number.
+func signalExitCode(sig os.Signal) int {
+	if s, ok := sig.(syscall.Signal); ok {
+		return 128 + int(s)
+	}
+	return 130
+}
+
+// execute runs a command and returns the process exit status. The first signal
+// received cancels the command's context so staging and waiting stop and clean
+// up; the command then reports its real outcome. A second signal exits at once
+// without waiting for cleanup, which the sweep later finishes. The signal
+// source and exit function are parameters so tests never signal the process.
+func execute(cmd func(context.Context) error, errOut io.Writer, sigs <-chan os.Signal, exit func(int)) int {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var mu sync.Mutex
+	var got os.Signal
+	go func() {
+		first := true
+		for sig := range sigs {
+			if !first {
+				exit(signalExitCode(sig))
+				return
+			}
+			first = false
+			mu.Lock()
+			got = sig
+			mu.Unlock()
+			cancel()
+		}
+	}()
+	err := cmd(ctx)
+	mu.Lock()
+	sig := got
+	mu.Unlock()
+	switch {
+	case sig == nil && err == nil:
+		return 0
+	case sig == nil:
+		fmt.Fprintln(errOut, "go-dist:", err)
+		return 1
+	case err == nil:
+		fmt.Fprintln(errOut, "go-dist: interrupted after the change was already being applied; it completed")
+	case errors.Is(err, context.Canceled) && err == context.Canceled:
+		fmt.Fprintln(errOut, "go-dist: interrupted")
+	default:
+		fmt.Fprintln(errOut, "go-dist:", err)
+	}
+	return signalExitCode(sig)
 }
 
 func run(args []string, out, errOut io.Writer, pathEnv string) error {
+	return runContext(context.Background(), args, out, errOut, pathEnv)
+}
+
+func runContext(ctx context.Context, args []string, out, errOut io.Writer, pathEnv string) error {
 	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" || args[0] == "help" {
 		printHelp(out)
 		return nil
@@ -53,7 +116,7 @@ func run(args []string, out, errOut io.Writer, pathEnv string) error {
 	}
 	switch args[0] {
 	case "install":
-		store, err := newStore()
+		store, err := newStoreContext(ctx, errOut)
 		if err != nil {
 			return err
 		}
@@ -79,7 +142,7 @@ func run(args []string, out, errOut io.Writer, pathEnv string) error {
 		if err != nil {
 			return err
 		}
-		store, err := newStore()
+		store, err := newStoreContext(ctx, errOut)
 		if err != nil {
 			return err
 		}
@@ -89,7 +152,7 @@ func run(args []string, out, errOut io.Writer, pathEnv string) error {
 		if len(args) != 2 || strings.HasPrefix(args[1], "-") {
 			return errors.New("usage: go-dist uninstall <version>")
 		}
-		store, err := newStore()
+		store, err := newStoreContext(ctx, errOut)
 		if err != nil {
 			return err
 		}
@@ -98,7 +161,7 @@ func run(args []string, out, errOut io.Writer, pathEnv string) error {
 		if len(args) != 2 {
 			return errors.New("usage: go-dist use <version>")
 		}
-		store, err := newStore()
+		store, err := newStoreContext(ctx, errOut)
 		if err != nil {
 			return err
 		}

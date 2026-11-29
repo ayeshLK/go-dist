@@ -29,6 +29,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -94,7 +95,10 @@ func fakeFeed(t *testing.T, entries ...feedEntry) (*store, *feedStats) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	var mu sync.Mutex // commands in concurrent tests share the feed
 	client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		mu.Lock()
+		defer mu.Unlock()
 		body, status := []byte("not found"), http.StatusNotFound
 		if req.URL.Path == "/releases" {
 			stats.listRequests++

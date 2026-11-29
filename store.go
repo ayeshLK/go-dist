@@ -40,17 +40,48 @@ type store struct {
 	root, versions, bin       string
 	releasesURL, downloadBase string
 	httpClient                *http.Client
-	releases                  []release     // the official release list, fetched at most once per run
-	listDeadline              time.Duration // total deadline for list's release-list request; zero means listReleaseTimeout
+	releases                  []release        // the official release list, fetched at most once per run
+	listDeadline              time.Duration    // total deadline for list's release-list request; zero means listReleaseTimeout
+	ctx                       context.Context  // cancelled by a signal; nil means never cancelled
+	now                       func() time.Time // injectable clock for the sweep; nil means time.Now
+	pidAlive                  func(int) bool   // injectable liveness check for the sweep; nil means processAlive
+	notice                    io.Writer        // where the lock-wait notice goes; nil means os.Stderr
+	lockHeld                  bool             // this command holds the lock; guards against nested acquisition
+	lockPoll, lockNotice      time.Duration    // injectable lock timings; zero means the defaults
+	lockWait                  time.Duration
 }
 
-func newStore() (*store, error) {
+// context returns the store's context, never nil.
+func (s *store) context() context.Context {
+	if s.ctx == nil {
+		return context.Background()
+	}
+	return s.ctx
+}
+
+// cancelled returns the context's error if the store's context is done, so an
+// I/O error caused by cancellation reads as cancellation; otherwise err.
+func (s *store) cancelled(err error) error {
+	if cerr := s.context().Err(); cerr != nil {
+		return cerr
+	}
+	return err
+}
+
+// newStoreContext returns the store for the user's config directory, whose
+// long-running steps stop when ctx is cancelled.
+func newStoreContext(ctx context.Context, notice io.Writer) (*store, error) {
 	base, err := os.UserConfigDir()
 	if err != nil {
 		return nil, err
 	}
 	root := filepath.Join(base, "go-dist")
-	return newStoreAt(root)
+	s, err := newStoreAt(root)
+	if err != nil {
+		return nil, err
+	}
+	s.ctx, s.notice = ctx, notice
+	return s, nil
 }
 func newStoreAt(root string) (*store, error) {
 	abs, err := filepath.Abs(root)
@@ -146,7 +177,7 @@ func (e *goLinkError) Error() string {
 }
 func (e *goLinkError) Unwrap() error { return e.err }
 
-// use makes an installed version the machine-wide default. It prepares the
+// use makes an installed version the machine-wide default, under the lock. It prepares the
 // version's go<version> command and bin/go, then switches by replacing active
 // with a single rename, so the default is always the old version or the new one.
 func (s *store) use(version string) error {
@@ -154,6 +185,17 @@ func (s *store) use(version string) error {
 	if err != nil {
 		return err
 	}
+	release, err := s.lock()
+	if err != nil {
+		return err
+	}
+	defer release()
+	return s.useLocked(v)
+}
+
+// useLocked is use for a cleaned version, run by a command that already holds
+// the lock; it never takes it.
+func (s *store) useLocked(v string) error {
 	target := filepath.Join(s.versions, v)
 	if st, err := os.Stat(filepath.Join(target, "bin", "go")); err != nil || st.IsDir() {
 		return fmt.Errorf("Go %s is not installed", v)
@@ -250,11 +292,11 @@ func (s *store) releaseListWithin(d time.Duration) ([]release, error) {
 	if url == "" {
 		url = releasesURLDefault
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), d)
+	ctx, cancel := context.WithTimeout(s.context(), d)
 	defer cancel()
 	releases, err := fetchReleases(ctx, s.client(), url)
 	if err != nil {
-		return nil, err
+		return nil, s.cancelled(err)
 	}
 	s.releases = releases
 	return releases, nil
@@ -319,70 +361,113 @@ func (s *store) isInstalled(v string) bool {
 	return err == nil
 }
 
-// fetch downloads a version from the official release list, verifies its
-// checksum, and extracts it to versions/<v>. It does not activate anything and
-// the caller must have checked that the version is not installed.
-func (s *store) fetch(v string) error {
+// tmpPath is the one directory all scratch lives in. It is on the same
+// filesystem as versions/, so the final rename into versions/ stays atomic, and
+// versions/ holds only versions. Entries are named <kind>-<pid>-<random> so a
+// later run can tell whether the owning process is still alive.
+func (s *store) tmpPath() string { return filepath.Join(s.root, "tmp") }
+
+// scratchPrefix is the name prefix for a scratch entry of the given kind.
+func scratchPrefix(kind string) string { return fmt.Sprintf("%s-%d-", kind, os.Getpid()) }
+
+func (s *store) ensureTmp() error { return os.MkdirAll(s.tmpPath(), 0700) }
+
+// scratchDir creates a new owner-only scratch directory under tmp/.
+func (s *store) scratchDir(kind string) (string, error) {
+	if err := s.ensureTmp(); err != nil {
+		return "", err
+	}
+	return os.MkdirTemp(s.tmpPath(), scratchPrefix(kind))
+}
+
+// stagedToolchain is a downloaded, verified, extracted toolchain waiting under
+// tmp/ to be committed into versions/.
+type stagedToolchain struct {
+	root    string // the extracted go directory
+	scratch string // the directory that owns root; removed by discard
+}
+
+// discard removes whatever of the staged copy is left.
+func (st *stagedToolchain) discard() { _ = os.RemoveAll(st.scratch) }
+
+// stage downloads a version from the official release list, verifies its
+// checksum, and extracts it under tmp/. It needs no lock: it touches nothing
+// but scratch. The caller commits the result or discards it.
+func (s *store) stage(v string) (*stagedToolchain, error) {
 	client := s.client()
 	releases, err := s.releaseList()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	selected := selectArtifact(releases, v, runtime.GOOS, runtime.GOARCH)
 	if selected == nil {
-		return fmt.Errorf("Go %s is unavailable for %s/%s", v, runtime.GOOS, runtime.GOARCH)
+		return nil, fmt.Errorf("Go %s is unavailable for %s/%s", v, runtime.GOOS, runtime.GOARCH)
 	}
 	base := s.downloadBase
 	if base == "" {
 		base = "https://go.dev/dl/"
 	}
 	url := strings.TrimRight(base, "/") + "/" + selected.Filename
-	resp, err := client.Get(url)
+	req, err := http.NewRequestWithContext(s.context(), http.MethodGet, url, nil)
 	if err != nil {
-		return fmt.Errorf("download %s: %w", url, err)
+		return nil, err
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, s.cancelled(fmt.Errorf("download %s: %w", url, err))
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("download %s: %s", url, resp.Status)
+		return nil, fmt.Errorf("download %s: %s", url, resp.Status)
 	}
-	tmp, err := os.CreateTemp(s.root, "download-*")
+	if err = s.ensureTmp(); err != nil {
+		return nil, err
+	}
+	tmp, err := os.CreateTemp(s.tmpPath(), scratchPrefix("download"))
 	if err != nil {
-		return err
+		return nil, err
 	}
 	tmpName := tmp.Name()
 	defer os.Remove(tmpName)
 	h := sha256.New()
 	if _, err = io.Copy(io.MultiWriter(tmp, h), resp.Body); err != nil {
 		tmp.Close()
-		return err
+		return nil, s.cancelled(err)
 	}
 	if err = tmp.Close(); err != nil {
-		return err
+		return nil, err
 	}
 	if !strings.EqualFold(hex.EncodeToString(h.Sum(nil)), selected.SHA256) {
-		return errors.New("download checksum does not match official release metadata")
+		return nil, errors.New("download checksum does not match official release metadata")
 	}
-	stage, err := os.MkdirTemp(s.versions, ".install-*")
+	scratch, err := s.scratchDir("extract")
 	if err != nil {
-		return err
+		return nil, err
 	}
-	defer os.RemoveAll(stage)
+	st := &stagedToolchain{root: filepath.Join(scratch, "go"), scratch: scratch}
 	if strings.HasSuffix(selected.Filename, ".zip") {
-		err = extractZip(tmpName, stage)
+		err = extractZip(s.context(), tmpName, scratch)
 	} else {
-		err = extractTarGz(tmpName, stage)
+		err = extractTarGz(s.context(), tmpName, scratch)
 	}
 	if err != nil {
+		st.discard()
+		return nil, s.cancelled(err)
+	}
+	if fi, e := os.Stat(filepath.Join(st.root, "bin", "go")); e != nil || fi.IsDir() {
+		st.discard()
+		return nil, errors.New("release archive does not contain a Go toolchain")
+	}
+	return st, nil
+}
+
+// commit renames a staged toolchain into versions/<v>. The caller holds the
+// lock and has checked that the version is not installed.
+func (s *store) commit(v string, st *stagedToolchain) error {
+	if err := os.Rename(st.root, filepath.Join(s.versions, v)); err != nil {
 		return err
 	}
-	root := filepath.Join(stage, "go")
-	if st, e := os.Stat(filepath.Join(root, "bin", "go")); e != nil || st.IsDir() {
-		return errors.New("release archive does not contain a Go toolchain")
-	}
-	dest := filepath.Join(s.versions, v)
-	if err = os.Rename(root, dest); err != nil {
-		return err
-	}
+	st.discard()
 	return nil
 }
 
@@ -394,14 +479,31 @@ func (s *store) install(version string) (installResult, error) {
 	if err != nil {
 		return installResult{}, err
 	}
+	s.sweep()
 	if s.isInstalled(v) {
 		return installResult{}, &alreadyInstalledError{version: v}
 	}
-	if err := s.fetch(v); err != nil {
+	st, err := s.stage(v)
+	if err != nil {
+		return installResult{}, err
+	}
+	defer st.discard()
+	// Commit and activate under one acquisition of the lock. Another command may
+	// have installed the same version while this one downloaded; the loser
+	// discards its staged copy and reports the normal already-installed outcome.
+	release, err := s.lock()
+	if err != nil {
+		return installResult{}, err
+	}
+	defer release()
+	if s.isInstalled(v) {
+		return installResult{}, &alreadyInstalledError{version: v}
+	}
+	if err := s.commit(v, st); err != nil {
 		return installResult{}, err
 	}
 	previous := s.installedDefault()
-	if err = s.use(v); err != nil {
+	if err = s.useLocked(v); err != nil {
 		// The verified download stays installed; use is idempotent, so retrying repairs any mixed state.
 		// The verified download stays installed. A failed activation leaves the
 		// default as it was, unless only the final go-command rewrite failed after
@@ -458,9 +560,27 @@ func (s *store) provision(version string) (provisionResult, error) {
 	if err != nil {
 		return provisionResult{}, err
 	}
+	s.sweep()
 	res := provisionResult{Version: v}
+	var st *stagedToolchain
 	if !s.isInstalled(v) {
-		if err := s.fetch(v); err != nil {
+		if st, err = s.stage(v); err != nil {
+			return provisionResult{}, err
+		}
+		defer st.discard()
+	}
+	// Commit and link under one acquisition of the lock, re-checking first: the
+	// version may have been installed (or removed) while this one downloaded.
+	release, err := s.lock()
+	if err != nil {
+		return provisionResult{}, err
+	}
+	defer release()
+	if !s.isInstalled(v) {
+		if st == nil {
+			return provisionResult{}, fmt.Errorf("Go %s was uninstalled by another go-dist command; run the command again", v)
+		}
+		if err := s.commit(v, st); err != nil {
 			return provisionResult{}, err
 		}
 		res.Fetched = true
@@ -508,7 +628,7 @@ func fetchReleases(ctx context.Context, c *http.Client, url string) ([]release, 
 	err = json.NewDecoder(r.Body).Decode(&out)
 	return out, err
 }
-func extractTarGz(file, dest string) error {
+func extractTarGz(ctx context.Context, file, dest string) error {
 	f, err := os.Open(file)
 	if err != nil {
 		return err
@@ -521,6 +641,9 @@ func extractTarGz(file, dest string) error {
 	defer gz.Close()
 	tr := tar.NewReader(gz)
 	for {
+		if e := ctx.Err(); e != nil {
+			return e
+		}
 		h, e := tr.Next()
 		if e == io.EOF {
 			break
@@ -573,13 +696,16 @@ func extractTarGz(file, dest string) error {
 	}
 	return nil
 }
-func extractZip(file, dest string) error {
+func extractZip(ctx context.Context, file, dest string) error {
 	z, err := zip.OpenReader(file)
 	if err != nil {
 		return err
 	}
 	defer z.Close()
 	for _, f := range z.File {
+		if err = ctx.Err(); err != nil {
+			return err
+		}
 		name := filepath.Clean(filepath.FromSlash(f.Name))
 		if name == "." || filepath.IsAbs(name) || name == ".." || strings.HasPrefix(name, ".."+string(filepath.Separator)) {
 			return errors.New("unsafe archive path")

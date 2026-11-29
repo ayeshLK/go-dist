@@ -207,6 +207,57 @@ if [[ "${SMOKE_LATEST:-}" == 1 ]]; then
   fi
 fi
 
+# Optional: concurrency and interruption (two extra downloads, so CI runs it on
+# one platform). Both steps leave the default as they found it.
+if [[ "${SMOKE_CONCURRENT:-}" == 1 ]]; then
+  prev_default="${latest_installed:-$DEFAULT_VERSION}"
+  tmp_dir="$config_root/tmp"
+  empty_tmp() { [[ -z "$(ls -A "$tmp_dir" 2>/dev/null)" ]]; }
+  restore_default_and_remove() {   # $1: a version a step may have installed
+    if grep -qF "go$1" <<<"$("$bin" list --offline)"; then
+      "$bin" use "$prev_default" >/dev/null
+      "$bin" uninstall "$1" >/dev/null
+    fi
+  }
+
+  # Two installs of the same version at once: both succeed, exactly one reports
+  # it as already installed, and the version is installed once and works.
+  RACE_VERSION=1.24.0
+  "$bin" install "$RACE_VERSION" >"$work/race1.out" 2>"$work/race1.err" &
+  race1=$!
+  "$bin" install "$RACE_VERSION" >"$work/race2.out" 2>"$work/race2.err" &
+  race2=$!
+  wait "$race1"
+  wait "$race2"
+  [[ "$(cat "$work"/race?.err | grep -c "Go $RACE_VERSION is already installed")" -eq 1 ]]
+  [[ "$(cat "$work"/race?.out | grep -c "^Installed Go $RACE_VERSION in ")" -eq 1 ]]
+  [[ "$(grep -cF "go$RACE_VERSION" <<<"$("$bin" list --offline)")" -eq 1 ]]
+  [[ "$(GOTOOLCHAIN=path go version)" == *"go$RACE_VERSION "* ]]
+  empty_tmp
+  echo "Concurrent installs of Go $RACE_VERSION: one installed, one reported already installed"
+  restore_default_and_remove "$RACE_VERSION"
+
+  # SIGTERM in the middle of a download: nothing is left behind. If the download
+  # finishes before the signal lands there is nothing to assert, so skip.
+  INTERRUPT_VERSION=1.23.0
+  "$bin" install "$INTERRUPT_VERSION" >"$work/int.out" 2>"$work/int.err" &
+  int_pid=$!
+  sleep 1
+  kill -TERM "$int_pid" 2>/dev/null || true
+  int_rc=0
+  wait "$int_pid" || int_rc=$?
+  if [[ "$int_rc" -eq 143 && ! "$(cat "$work/int.out")" =~ Installed ]]; then
+    grep -q "go-dist: interrupted" "$work/int.err"
+    empty_tmp
+    ! grep -qF "go$INTERRUPT_VERSION" <<<"$("$bin" list --offline)"
+    echo "Interrupted install of Go $INTERRUPT_VERSION left nothing behind"
+  else
+    echo "the install finished before the signal landed (exit $int_rc); skipping the interruption assertions"
+  fi
+  restore_default_and_remove "$INTERRUPT_VERSION"
+  grep -qxF "* go$prev_default" <<<"$("$bin" list --offline)"
+fi
+
 # Uninstall. The newer fixture becomes the default so that removing it always
 # exercises the fallback to the older one.
 "$bin" use "$PROJECT_VERSION"
