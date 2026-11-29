@@ -48,6 +48,8 @@ func mcpAllTools(pathEnv string) []*mcpTool {
 		toolList(),
 		toolInstall(),
 		toolGo(pathEnv),
+		toolUse(),
+		toolUninstall(),
 	}
 }
 
@@ -397,5 +399,102 @@ func runGo(ctx context.Context, c *mcpCall, goBin string, args []string, dir str
 			"duration_ms": time.Since(started).Milliseconds(),
 		},
 		IsError: failed,
+	}
+}
+
+// versionArg decodes the one argument of go_dist_use and go_dist_uninstall and
+// validates it as the CLI does.
+func versionArg(c *mcpCall) (string, *toolOutput) {
+	var a struct {
+		Version string `json:"version"`
+	}
+	if err := c.decodeArgs(&a); err != nil {
+		out := toolFailure("invalid arguments: %v", err)
+		return "", &out
+	}
+	if a.Version == "" {
+		out := toolFailure("invalid arguments: version is required")
+		return "", &out
+	}
+	v, err := parseVersion(a.Version)
+	if err != nil {
+		out := toolFailure("%v", err)
+		return "", &out
+	}
+	return v, nil
+}
+
+func toolUse() *mcpTool {
+	return &mcpTool{
+		name: "go_dist_use",
+		description: "Make an installed Go version the machine-wide default for ordinary `go` commands. " +
+			"This changes shared state for everyone using this machine's go-dist, which is why it is off unless the server was started with `--enable use`; " +
+			"prefer go_dist_go, which runs a version without changing the default.",
+		schema: objectSchema([]string{"version"}, map[string]any{
+			"version": map[string]any{"type": "string", "description": "An installed Go version such as 1.26.2."},
+		}),
+		destructive: true, idempotent: true,
+		handler: func(ctx context.Context, c *mcpCall) toolOutput {
+			v, bad := versionArg(c)
+			if bad != nil {
+				return *bad
+			}
+			warn := c.server.log
+			if warn == nil {
+				warn = io.Discard
+			}
+			s, err := newStoreContext(ctx, warn)
+			if err != nil {
+				return toolFailure("%v", err)
+			}
+			previous := s.installedDefault()
+			if err := s.use(v); err != nil {
+				return toolFailure("%v", err)
+			}
+			return toolOutput{Data: map[string]any{"version": v, "default": v, "previous_default": nullable(previous)}}
+		},
+	}
+}
+
+func toolUninstall() *mcpTool {
+	return &mcpTool{
+		name: "go_dist_uninstall",
+		description: "Remove an installed Go version. If it was the default, the newest stable version that remains becomes the default. " +
+			"This deletes files and changes shared state, which is why it is off unless the server was started with `--enable uninstall`. " +
+			"A version that a go_dist_go call from this server is running is refused. A version that is not installed is reported, not an error.",
+		schema: objectSchema([]string{"version"}, map[string]any{
+			"version": map[string]any{"type": "string", "description": "An installed Go version such as 1.25.0."},
+		}),
+		destructive: true, idempotent: true,
+		handler: func(ctx context.Context, c *mcpCall) toolOutput {
+			v, bad := versionArg(c)
+			if bad != nil {
+				return *bad
+			}
+			if c.server.versionInUse(v) {
+				return toolFailure("Go %s is in use by a running go_dist_go call; wait for it to finish or cancel it", v)
+			}
+			warn := c.server.log
+			if warn == nil {
+				warn = io.Discard
+			}
+			s, err := newStoreContext(ctx, warn)
+			if err != nil {
+				return toolFailure("%v", err)
+			}
+			res, err := s.uninstall(v)
+			if errors.Is(err, errNotInstalled) {
+				return toolOutput{Data: map[string]any{"version": v, "removed": false, "note": "not installed; nothing to remove"}}
+			}
+			data := map[string]any{
+				"version": res.Version, "removed": res.Removed, "was_default": res.WasDefault,
+				"new_default": nullable(res.NewDefault), "incomplete": res.Incomplete,
+			}
+			if err != nil {
+				data["error"] = err.Error()
+				return toolOutput{Data: data, IsError: true}
+			}
+			return toolOutput{Data: data}
+		},
 	}
 }

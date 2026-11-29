@@ -396,6 +396,7 @@ func goClient(t *testing.T, enable ...string) (*mcpClient, *store) {
 	for _, v := range []string{"1.25.0", "1.26.2"} {
 		mcpStub(t, s, v)
 	}
+	writeFile(t, filepath.Join(s.root, homeMarker), homeMarkerLine+"\n") // a go-dist home, as the mutating tools expect
 	return toolsClient(t, joinPath(s.bin, "/usr/bin", "/bin"), enable...), s
 }
 
@@ -758,4 +759,139 @@ func TestAKilledServerTakesItsCommandsWithItOnLinux(t *testing.T) {
 	}
 	p.cmd.Process.Kill() // SIGKILL: no chance to clean up
 	waitGone(t, pid, "after the server was killed")
+}
+
+// --- go_dist_use and go_dist_uninstall (opt-in) ---
+
+func TestSharedStateToolsAreNotListedOrCallableByDefault(t *testing.T) {
+	c, s := goClient(t)
+	for _, name := range []string{"go_dist_use", "go_dist_uninstall"} {
+		m := c.call("tools/call", "1", fmt.Sprintf(`{"name":%q,"arguments":{"version":"1.25.0"}}`, name))
+		if errCode(t, m) != rpcInvalidParams {
+			t.Errorf("%s was callable without --enable: %v", name, m)
+		}
+	}
+	if s.active() != "1.26.2" || !s.isInstalled("1.25.0") {
+		t.Fatal("a disabled tool changed shared state")
+	}
+}
+
+func TestEnablingTheSharedStateToolsListsThemWithHonestAnnotations(t *testing.T) {
+	c, _ := goClient(t, "go_dist_use", "go_dist_uninstall")
+	list := asMap(t, c.call("tools/list", "7", `{}`)["result"])
+	got := map[string]map[string]any{}
+	var order []string
+	for _, e := range list["tools"].([]any) {
+		m := asMap(t, e)
+		got[m["name"].(string)] = asMap(t, m["annotations"])
+		order = append(order, m["name"].(string))
+	}
+	if strings.Join(order, ",") != "go_dist_status,go_dist_list,go_dist_install,go_dist_go,go_dist_use,go_dist_uninstall" {
+		t.Fatalf("tools = %v", order)
+	}
+	for _, name := range []string{"go_dist_use", "go_dist_uninstall"} {
+		if got[name]["readOnlyHint"] != false || got[name]["destructiveHint"] != true {
+			t.Errorf("%s annotations %v", name, got[name])
+		}
+	}
+}
+
+func TestUseToolChangesTheDefaultAndNamesIt(t *testing.T) {
+	c, s := goClient(t, "go_dist_use")
+	res := c.callTool("go_dist_use", `{"version":"go1.25.0"}`)
+	data := toolData(t, res)
+	if res["isError"] != false || data["version"] != "1.25.0" || data["default"] != "1.25.0" || data["previous_default"] != "1.26.2" {
+		t.Fatalf("result = %v", data)
+	}
+	if s.active() != "1.25.0" {
+		t.Errorf("the default is %q", s.active())
+	}
+	for _, args := range []string{`{"version":"1.99.0"}`, `{"version":"../x"}`, `{}`, `{"version":"1.25.0","x":1}`} {
+		if r := c.callTool("go_dist_use", args); r["isError"] != true {
+			t.Errorf("%s: want an error result, got %v", args, r)
+		}
+	}
+	if s.active() != "1.25.0" {
+		t.Errorf("a failing call changed the default to %q", s.active())
+	}
+}
+
+func TestUninstallToolRemovesAVersionAndReportsTheFallback(t *testing.T) {
+	c, s := goClient(t, "go_dist_uninstall")
+	data := toolData(t, c.callTool("go_dist_uninstall", `{"version":"1.26.2"}`)) // the default
+	if data["removed"] != true || data["was_default"] != true || data["new_default"] != "1.25.0" {
+		t.Fatalf("result = %v", data)
+	}
+	if s.isInstalled("1.26.2") || s.active() != "1.25.0" {
+		t.Errorf("installed 1.26.2: %v, default %q", s.isInstalled("1.26.2"), s.active())
+	}
+	// not installed: reported, not an error
+	res := c.callTool("go_dist_uninstall", `{"version":"1.26.2"}`)
+	if res["isError"] != false || toolData(t, res)["removed"] != false {
+		t.Errorf("uninstalling an absent version = %v", res)
+	}
+}
+
+func TestUninstallToolRefusesAStrayAndLeavesIt(t *testing.T) {
+	c, s := goClient(t, "go_dist_uninstall")
+	stubVersions(t, s, "weird")
+	res := c.callTool("go_dist_uninstall", `{"version":"weird"}`)
+	if res["isError"] != true || !strings.Contains(toolData(t, res)["error"].(string), "invalid Go version") {
+		t.Fatalf("result = %v", res)
+	}
+	if !exists(filepath.Join(s.versions, "weird")) {
+		t.Fatal("the stray directory was removed")
+	}
+}
+
+func TestUninstallToolRefusesAVersionThisServerIsRunning(t *testing.T) {
+	c, s := goClient(t, "go_dist_uninstall")
+	pidFile := filepath.Join(t.TempDir(), "child.pid")
+	c.send(fmt.Sprintf(`{"jsonrpc":"2.0","id":61,"method":"tools/call","params":{"name":"go_dist_go","arguments":%s}}`, goArgs("1.25.0", "spawn", pidFile)))
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) && !c.srv.versionInUse("1.25.0") {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if !c.srv.versionInUse("1.25.0") {
+		t.Fatal("the running call did not mark its version as in use")
+	}
+	res := c.callTool("go_dist_uninstall", `{"version":"1.25.0"}`)
+	if res["isError"] != true || !strings.Contains(toolData(t, res)["error"].(string), "in use by a running go_dist_go call") {
+		t.Fatalf("result = %v", res)
+	}
+	if !s.isInstalled("1.25.0") {
+		t.Fatal("a version in use was removed")
+	}
+	// once the call ends, the version can be removed
+	c.send(`{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":61}}`)
+	for time.Now().Before(deadline.Add(5*time.Second)) && c.srv.versionInUse("1.25.0") {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if c.srv.versionInUse("1.25.0") {
+		t.Fatal("the version is still in use after the call was cancelled")
+	}
+	if data := toolData(t, c.callTool("go_dist_uninstall", `{"version":"1.25.0"}`)); data["removed"] != true {
+		t.Fatalf("result = %v", data)
+	}
+}
+
+func TestUninstallToolReportsAFailedCleanupAfterTheVersionIsGone(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("a read-only directory does not stop root from deleting")
+	}
+	c, s := goClient(t, "go_dist_uninstall")
+	locked := filepath.Join(s.versions, "1.25.0", "locked")
+	writeFile(t, filepath.Join(locked, "file"), "x")
+	if err := os.Chmod(locked, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { unlockLeftovers(s); os.Chmod(locked, 0o755) })
+	res := c.callTool("go_dist_uninstall", `{"version":"1.25.0"}`)
+	data := toolData(t, res)
+	if res["isError"] != true || data["removed"] != true || !strings.Contains(data["error"].(string), "safe to delete") {
+		t.Fatalf("result = %v", data)
+	}
+	if s.isInstalled("1.25.0") {
+		t.Fatal("the version is still installed")
+	}
 }
