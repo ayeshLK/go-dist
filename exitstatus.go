@@ -70,6 +70,9 @@ func unavailable(err error) error {
 
 // exitStatus is the exit status an error maps to: its own, or 1.
 func exitStatus(err error) int {
+	if err == nil {
+		return 0
+	}
 	var se *statusError
 	if errors.As(err, &se) {
 		return se.code

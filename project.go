@@ -233,6 +233,10 @@ type selection struct {
 	Source  string // the line that names it, for example "toolchain line go1.26.2"
 	File    projectFile
 	Reason  string // why nothing is needed (outcomeSatisfied)
+	// Required is the toolchain the project asks for, when it names one, whether
+	// or not the base already satisfies it ("" when it asks for none or turns
+	// switching off).
+	Required string
 }
 
 // selectToolchain applies Go's startup selection. "toolchain default" turns
@@ -264,6 +268,7 @@ func selectToolchain(pf projectFile, base *baseToolchain) selection {
 		sel.Reason = "the project does not name a Go version"
 		return sel
 	}
+	sel.Required = candidate
 	if base != nil && !newerGoVersion(candidate, base.Version) {
 		sel.Reason = fmt.Sprintf("the project requires Go %s (%s) and %s is at least that new", candidate, source, base.Describe)
 		return sel

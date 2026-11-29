@@ -208,17 +208,24 @@ func (s *store) pathGuidance(w io.Writer, pathEnv string, mode guidanceMode) err
 	if state == pathOK || (mode == guidanceProject && state != pathMissing) {
 		return nil
 	}
+	_, err := io.WriteString(w, s.shellFix(mode, state, winner))
+	return err
+}
+
+// shellFix is the text that says how to make a terminal run the managed go. Both
+// the guidance printed after a command and go-dist status use it, so they never
+// disagree.
+func (s *store) shellFix(mode guidanceMode, state pathState, winner string) string {
 	exe, err := os.Executable()
 	if err != nil {
 		exe = "go-dist"
 	}
 	home, _ := os.UserHomeDir()
-	_, err = io.WriteString(w, guidanceText(guidanceInput{
+	return guidanceText(guidanceInput{
 		mode: mode, state: state, winner: winner, bin: s.bin, selected: s.installedDefault(),
 		exe: exe, shell: filepath.Base(os.Getenv("SHELL")), goos: runtime.GOOS, home: home,
 		zdotdir: os.Getenv("ZDOTDIR"), xdg: os.Getenv("XDG_CONFIG_HOME"), exists: fileExists, hasBlock: hasBlock,
-	}))
-	return err
+	})
 }
 
 // posixPathPrefix returns the double-quoted word "<dir>:$PATH", with the

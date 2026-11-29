@@ -171,6 +171,8 @@ func runContext(ctx context.Context, args []string, out, errOut io.Writer, pathE
 		return uninstallCommand(store, version, out, errOut, pathEnv)
 	case "init":
 		return initCommand(args[1:], os.Getenv("SHELL"), out)
+	case "status":
+		return statusCommand(args[1:], out, pathEnv)
 	case "use":
 		if len(args) != 2 {
 			return usageError("usage: go-dist use <version>")
