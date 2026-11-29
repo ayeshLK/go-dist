@@ -18,6 +18,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"strings"
@@ -150,5 +151,22 @@ func TestSignalCancelsARunningInstallAndCleansUp(t *testing.T) {
 	assertNoScratch(t, s)
 	if s.isInstalled("1.88.7") {
 		t.Fatal("an interrupted install left a version behind")
+	}
+}
+
+func TestWrappedCancellationIsReportedAsAnError(t *testing.T) {
+	// Only a bare context.Canceled means "interrupted"; a cancellation wrapped by
+	// a failing step keeps its message.
+	started := make(chan struct{})
+	sigs := make(chan os.Signal, 2)
+	signalWhenStarted(sigs, started, syscall.SIGINT)
+	var errOut bytes.Buffer
+	code := execute(func(ctx context.Context) error {
+		close(started)
+		<-ctx.Done()
+		return fmt.Errorf("downloading: %w", ctx.Err())
+	}, &errOut, sigs, func(int) {})
+	if code != 130 || errOut.String() != "go-dist: downloading: context canceled\n" {
+		t.Fatalf("exit = %d, stderr %q", code, errOut.String())
 	}
 }

@@ -628,3 +628,15 @@ func TestALinkThatClimbsThroughAnotherLinkIsRejected(t *testing.T) {
 		t.Fatal("the archive was accepted")
 	}
 }
+
+func TestAnEntryWithTheOldRegularFileTypeflagExtracts(t *testing.T) {
+	// tar.TypeRegA is deprecated: readers report such an entry as tar.TypeReg, so
+	// extraction needs no case for it.
+	dest, err := extractInto(t, writeArchive(t, entry{h: tar.Header{Name: "go/old", Typeflag: tar.TypeRegA, Mode: 0644}, body: "x"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(filepath.Join(dest, "go", "old")); err != nil || string(b) != "x" {
+		t.Fatalf("content = %q, err = %v", b, err)
+	}
+}

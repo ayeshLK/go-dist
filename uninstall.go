@@ -82,9 +82,9 @@ func pointsInto(link, dir string) bool {
 // half-deleted toolchain that looks installed. A version with no directory
 // returns an error matching errNotInstalled and changes nothing.
 func (s *store) uninstall(version string) (uninstallResult, error) {
-	v, err := cleanVersion(version)
-	if err != nil || strings.HasPrefix(v, ".") {
-		return uninstallResult{}, fmt.Errorf("invalid Go version %q", strings.TrimPrefix(strings.TrimSpace(version), "go"))
+	v, err := parseVersion(version)
+	if err != nil {
+		return uninstallResult{}, err
 	}
 	s.sweep()
 	release, err := s.lock()

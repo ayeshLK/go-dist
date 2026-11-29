@@ -93,7 +93,7 @@ func TestRunHelpAndInvalidInput(t *testing.T) {
 	if err := run([]string{"unknown"}, &out, &errOut, "/bin"); err == nil || !strings.Contains(err.Error(), "unknown command") {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if _, err := cleanVersion("../1.2"); err == nil {
+	if _, err := parseVersion("../1.2"); err == nil {
 		t.Fatal("expected invalid version error")
 	}
 }

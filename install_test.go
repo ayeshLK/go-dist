@@ -445,8 +445,8 @@ func TestInstallCommandLatestKeywordIsCaseSensitive(t *testing.T) {
 	mustInstall(t, s, "1.88.7")
 	var out, errOut bytes.Buffer
 	err := installCommand(s, "Latest", &out, &errOut, s.bin)
-	if err == nil || !strings.Contains(err.Error(), "unavailable") {
-		t.Fatalf("err = %v, want an unavailable-version error", err)
+	if err == nil || !strings.Contains(err.Error(), "invalid Go version") {
+		t.Fatalf("err = %v, want an invalid-version error", err)
 	}
 	if strings.Contains(out.String(), "Resolved") || s.active() != "1.88.7" {
 		t.Fatalf("stdout = %q, active = %q", out.String(), s.active())
@@ -459,7 +459,7 @@ func TestUseLatestIsNotSelectable(t *testing.T) {
 	t.Setenv("GODIST_HOME", "") // an empty value counts as unset
 	var out, errOut bytes.Buffer
 	err := run([]string{"use", "latest"}, &out, &errOut, "/usr/bin")
-	if err == nil || !strings.Contains(err.Error(), "latest") || !strings.Contains(err.Error(), "not installed") {
+	if err == nil || !strings.Contains(err.Error(), "invalid Go version") || !strings.Contains(err.Error(), "latest") {
 		t.Fatalf("err = %v", err)
 	}
 }

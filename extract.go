@@ -170,7 +170,7 @@ func extractTarGz(ctx context.Context, file, dest string) error {
 			if e = os.MkdirAll(p, safeMode(h.Mode, true)); e != nil {
 				return e
 			}
-		case tar.TypeReg, tar.TypeRegA:
+		case tar.TypeReg:
 			if e = os.MkdirAll(filepath.Dir(p), 0755); e != nil {
 				return e
 			}
