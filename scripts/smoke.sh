@@ -54,12 +54,8 @@ fi
 export HOME="$work/home"
 mkdir -p "$HOME"
 export GOENV=off GOWORK=off
-if [[ "$(uname -s)" == "Darwin" ]]; then
-  managed_bin="$HOME/Library/Application Support/go-dist/bin"
-else
-  export XDG_CONFIG_HOME="$work/config"
-  managed_bin="$XDG_CONFIG_HOME/go-dist/bin"
-fi
+unset GODIST_HOME   # a caller's value must not leak into the isolated run
+managed_bin="$HOME/.go-dist/bin"
 cd "$work"
 
 # Installing a fresh version makes it the default, with no use step.
@@ -67,6 +63,12 @@ install_output="$("$bin" install "$DEFAULT_VERSION")"
 echo "$install_output"
 grep -qx "Using Go $DEFAULT_VERSION as the machine-wide default" <<<"$install_output"
 grep -qx "\* go$DEFAULT_VERSION" <<<"$("$bin" list --offline)"
+
+# State lives in ~/.go-dist, marked as a go-dist home, and nowhere else.
+[[ -f "$HOME/.go-dist/.go-dist-home" ]]
+[[ "$(head -n 1 "$HOME/.go-dist/.go-dist-home")" == "go-dist home" ]]
+[[ -d "$HOME/.go-dist/versions/$DEFAULT_VERSION" ]]
+[[ "$(ls -A "$HOME" | grep -vc '^\.go-dist$')" -eq 0 ]]   # nothing else was created in HOME
 
 export PATH="$managed_bin:$PATH"
 [[ "$(command -v go)" == "$managed_bin/go" ]]

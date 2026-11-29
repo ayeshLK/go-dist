@@ -62,7 +62,7 @@ func TestVersionRejectsArguments(t *testing.T) {
 func TestVersionHasNoSideEffects(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	t.Setenv("XDG_CONFIG_HOME", home+"/config")
+	t.Setenv("GODIST_HOME", "") // an empty value counts as unset
 	var out, errOut bytes.Buffer
 	if err := run([]string{"version"}, &out, &errOut, "/bin"); err != nil {
 		t.Fatal(err)

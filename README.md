@@ -18,19 +18,19 @@ This needs `bash`, `curl`, and [`cosign`](https://docs.sigstore.dev/cosign/syste
 export PATH="$HOME/.local/bin:$PATH"
 ```
 
-**Update** by running the same command again. It replaces the executable atomically, never touches your managed Go distributions or configuration, and says what it did: `installed go-dist 0.2.0 at ~/.local/bin/go-dist (previously 0.1.0)`, or `(already at this version)` when nothing changed. To pin a release, pass its tag:
+**Update** by running the same command again. It replaces the executable atomically, never touches your go-dist home or the managed Go distributions in it, and says what it did: `installed go-dist 0.2.0 at ~/.local/bin/go-dist (previously 0.1.0)`, or `(already at this version)` when nothing changed. To pin a release, pass its tag:
 
 ```sh
 curl -fsSL https://github.com/ayeshLK/go-dist/releases/download/v0.1.0/install.sh | GODIST_VERSION=v0.1.0 bash
 ```
 
-**Uninstall** with the matching script. It removes the `go-dist` executable only; your managed Go distributions and configuration stay where they are:
+**Uninstall** with the matching script. It removes the `go-dist` executable only; your go-dist home and the managed Go distributions in it stay where they are:
 
 ```sh
 curl -fsSL https://github.com/ayeshLK/go-dist/releases/latest/download/uninstall.sh | bash
 ```
 
-To remove the managed Go distributions and configuration too, opt in explicitly. The script lists what it will remove first, refuses to run if it cannot determine the directory safely, and never touches a Go installation outside the `go-dist` directory. This cannot be undone:
+To remove the go-dist home too, with every managed Go distribution in it, opt in explicitly. The script lists what it will remove first. It removes only a directory that go-dist itself created and marked (it holds a `.go-dist-home` file), refuses if it cannot determine the directory safely, refuses a symbolic link (remove that by hand), and never touches a Go installation outside the go-dist home. It removes everything inside the home, including any file you added there. This cannot be undone:
 
 ```sh
 curl -fsSL https://github.com/ayeshLK/go-dist/releases/latest/download/uninstall.sh | GODIST_PURGE=1 bash
@@ -89,7 +89,7 @@ It prints `Resolved latest to Go 1.27.4` before downloading, then behaves exactl
 
 Installing a version that is already installed prints a warning on stderr and changes nothing, so it is safe to re-run in scripts. A successful exit from a re-run does **not** mean that version is the default; run `go-dist use <version>` to select it.
 
-Distributions, active state, and managed command links live under the user config directory: usually `~/.config/go-dist` on Linux and `~/Library/Application Support/go-dist` on macOS. Existing Go installations are left untouched. Installation downloads the official release archive and checks its SHA-256 against the official release metadata. The archive is then unpacked defensively: every entry must be inside the archive's `go/` directory, nothing is ever written through a symbolic link, symbolic links must resolve to somewhere inside that directory, and file modes are normalized (no setuid, setgid, or sticky bits, and no group or other write). An archive that breaks any of these is rejected as a whole and nothing is installed.
+Everything go-dist keeps (the managed distributions, the active state, the managed command links, scratch files, and a lock) lives in one directory, the **go-dist home**: `~/.go-dist` on both Linux and macOS. Set `GODIST_HOME` to an absolute path to put it somewhere else, for example on a larger disk; a relative path is refused, and so is a home directory that is unset or not absolute. go-dist marks a home it creates with a `.go-dist-home` file, and it will not use an existing directory that is not empty and has no marker, so pointing `GODIST_HOME` at a folder you keep other things in is refused rather than adopted. The marker also is what lets the uninstaller's opt-in purge refuse anything go-dist did not create: purge removes everything inside a marked home, including files you put there yourself, so do not keep other things in it. To relocate a home, move the directory, point `GODIST_HOME` at its new place, and update the `PATH` entry for its `bin` directory (every link inside is relative, so they keep working). Existing Go installations are left untouched. Installation downloads the official release archive and checks its SHA-256 against the official release metadata. The archive is then unpacked defensively: every entry must be inside the archive's `go/` directory, nothing is ever written through a symbolic link, symbolic links must resolve to somewhere inside that directory, and file modes are normalized (no setuid, setgid, or sticky bits, and no group or other write). An archive that breaks any of these is rejected as a whole and nothing is installed.
 
 ## List installed and available versions
 
@@ -132,7 +132,7 @@ go-dist use 1.23.4
 go-dist list
 ```
 
-Installing or selecting a version sets up three kinds of links under the config directory, all relative to the directory that holds them:
+Installing or selecting a version sets up three kinds of links under the go-dist home, all relative to the directory that holds them:
 
 ```text
 active        -> versions/1.23.4              the default; a switch replaces only this link
@@ -140,13 +140,13 @@ bin/go        -> ../active/bin/go             follows the default; written once,
 bin/go1.23.4  -> ../versions/1.23.4/bin/go    one per version; deliberately does not follow the default
 ```
 
-Switching the default is therefore a single atomic step: `active` is replaced with one rename, so the default is always either the old version or the new one, never a mix, and a failed switch leaves the old default in place. The versioned command stays tied to its own version so a project's `toolchain` line always finds exactly that version. Because every link is relative, you can move the whole config directory and `go` keeps working. `list`, `version`, and installing a project's toolchain do not touch `bin/go`. Add the manager's `bin` directory to your shell `PATH` when prompted. For example, using the printed path:
+Switching the default is therefore a single atomic step: `active` is replaced with one rename, so the default is always either the old version or the new one, never a mix, and a failed switch leaves the old default in place. The versioned command stays tied to its own version so a project's `toolchain` line always finds exactly that version. Because every link is relative, you can move the whole go-dist home and `go` keeps working. `list`, `version`, and installing a project's toolchain do not touch `bin/go`. Add the manager's `bin` directory to your shell `PATH` when prompted. For example, using the printed path:
 
 ```sh
-export PATH="$HOME/.config/go-dist/bin:$PATH"
+export PATH="$HOME/.go-dist/bin:$PATH"
 ```
 
-Use that line in your shell startup file if you want it in future sessions. `go-dist` does not edit shell or system configuration. On macOS, use the printed `~/Library/Application Support/go-dist/bin` location instead.
+Use that line in your shell startup file if you want it in future sessions. `go-dist` does not edit shell or system configuration. If you set `GODIST_HOME`, use the `bin` directory inside it.
 
 Outside a project that asks for something else, the `go` command found through the manager's `bin` directory uses the selected machine-wide default. Go continues to apply its own project selection rules, described next.
 
@@ -169,7 +169,7 @@ go-dist install
 
 ```text
 This project requires Go 1.26.2 (toolchain line go1.26.2 in /path/my-project/go.mod), compared with Go 1.25.0 (go-dist default)
-Installed Go 1.26.2 in ~/.config/go-dist/versions
+Installed Go 1.26.2 in ~/.go-dist/versions
 The machine-wide default is unchanged (Go 1.25.0); Go selects Go 1.26.2 for this project automatically
 ```
 
@@ -225,7 +225,7 @@ No managed Go distributions remain; no default is set
 A few details:
 
 - The new default is switched on **before** the old version is deleted, so `go` is never left pointing at nothing, and if the switch fails nothing is removed.
-- The files are renamed into `tmp/removed-*` in the config directory before they are deleted, so an interrupted removal never leaves a half-deleted toolchain that looks installed. If deleting fails, the error names the leftover directory; it is safe to delete by hand, and a later `go-dist` command removes it automatically anyway.
+- The files are renamed into `tmp/removed-*` in the go-dist home before they are deleted, so an interrupted removal never leaves a half-deleted toolchain that looks installed. If deleting fails, the error names the leftover directory; it is safe to delete by hand, and a later `go-dist` command removes it automatically anyway.
 - A directory under `versions/` that has no toolchain in it is an incomplete installation; `uninstall` removes it and says so.
 - If a project's `go.mod` still needs the version you removed, Go downloads it into its own module cache, or fails under `GOTOOLCHAIN=path`, until you run `go-dist install` in the project.
 
@@ -239,9 +239,9 @@ go-dist: interrupted
 
 The exit status is 130 for Ctrl-C and 143 for `SIGTERM`. A second signal exits at once without waiting for cleanup. If the signal arrives after a change has started being applied (the new version is already moved into place or the default is already switching), `go-dist` finishes that short step so nothing is left half-done, says what it did, and then exits with the signal's status. An interrupted `go-dist uninstall` stops deleting files at once; the version is already uninstalled, and the rest of its files are removed by the next `go-dist` command.
 
-All scratch files (downloads, extractions, files being deleted) live under `tmp/` in the config directory, never under `versions/`. Whenever you run `go-dist install` or `go-dist uninstall`, it first removes scratch left by a command that was killed, such as after `kill -9` or a power cut: an entry is removed only when the process that made it no longer exists, and leftovers from older builds are removed when more than a day old. The same goes for a temporary link (`active.tmp-<pid>`, `go.tmp-<pid>`, `go<version>.tmp-<pid>`) left when a switch of the default was killed halfway: only such symlinks whose process is gone are removed, and nothing else in `bin/` is touched. An error that names a leftover directory is safe to delete by hand, but you never have to.
+All scratch files (downloads, extractions, files being deleted) live under `tmp/` in the go-dist home, never under `versions/`. Whenever you run `go-dist install` or `go-dist uninstall`, it first removes scratch left by a command that was killed, such as after `kill -9` or a power cut: an entry is removed only when the process that made it no longer exists, and leftovers from older builds are removed when more than a day old. The same goes for a temporary link (`active.tmp-<pid>`, `go.tmp-<pid>`, `go<version>.tmp-<pid>`) left when a switch of the default was killed halfway: only such symlinks whose process is gone are removed, and nothing else in `bin/` is touched. An error that names a leftover directory is safe to delete by hand, but you never have to.
 
-Commands that change the installed state (`install`, `use`, `uninstall`) take turns by locking the file `lock` in the config directory, for only the short step that changes things; downloads run in parallel. If another `go-dist` command holds it for more than two seconds, you see `waiting for another go-dist command…`; after 60 seconds the command gives up with an error naming the lock file. Ctrl-C stops the wait. A killed command never leaves the lock held. `go-dist list` and `go-dist version` never wait. If two `go-dist install` commands race to install the same version, both succeed: one installs it and the other reports it as already installed.
+Commands that change the installed state (`install`, `use`, `uninstall`) take turns by locking the file `lock` in the go-dist home, for only the short step that changes things; downloads run in parallel. If another `go-dist` command holds it for more than two seconds, you see `waiting for another go-dist command…`; after 60 seconds the command gives up with an error naming the lock file. Ctrl-C stops the wait. A killed command never leaves the lock held. `go-dist list` and `go-dist version` never wait. If two `go-dist install` commands race to install the same version, both succeed: one installs it and the other reports it as already installed.
 
 ## Version
 

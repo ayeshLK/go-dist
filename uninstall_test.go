@@ -536,7 +536,7 @@ func TestUninstallCommandReportsRemovalEvenWhenDeletingTheFilesFails(t *testing.
 func TestRunUninstallUsageErrorsCreateNothing(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	t.Setenv("XDG_CONFIG_HOME", home+"/config")
+	t.Setenv("GODIST_HOME", "") // an empty value counts as unset
 	for _, args := range [][]string{{"uninstall"}, {"uninstall", "1.2.3", "1.2.4"}, {"uninstall", "--help"}, {"uninstall", "-h"}, {"uninstall", "--all"}} {
 		var out, errOut bytes.Buffer
 		err := run(args, &out, &errOut, "/usr/bin")
@@ -552,7 +552,7 @@ func TestRunUninstallUsageErrorsCreateNothing(t *testing.T) {
 func TestRunUninstallOfAVersionThatIsNotInstalled(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	t.Setenv("XDG_CONFIG_HOME", home+"/config")
+	t.Setenv("GODIST_HOME", "") // an empty value counts as unset
 	var out, errOut bytes.Buffer
 	if err := run([]string{"uninstall", "1.25.0"}, &out, &errOut, "/usr/bin"); err != nil {
 		t.Fatalf("err = %v", err)
