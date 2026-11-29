@@ -129,6 +129,29 @@ done
 list_output="$("$bin" list --offline)"
 grep -qx "\* go$DEFAULT_VERSION" <<<"$list_output"      # back on the default
 
+# Agent use: exec runs one command under a chosen version without changing the
+# default, status reports the state as JSON, and go-dist's own failures exit 125.
+exec_output="$(cd "$work" && "$bin" exec "$PROJECT_VERSION" -- go version)"
+echo "$exec_output"
+[[ "$exec_output" == *"go$PROJECT_VERSION "* ]]
+grep -qx "\* go$DEFAULT_VERSION" <<<"$("$bin" list --offline)"   # the default did not move
+# shellcheck disable=SC2016  # the inner shell, not this one, expands nothing here
+nested_output="$(cd "$work" && "$bin" exec "$PROJECT_VERSION" -- sh -c 'go version')"
+[[ "$nested_output" == *"go$PROJECT_VERSION "* ]]
+status_json="$("$bin" status --for exec --json)"
+echo "$status_json"
+grep -q '"schema": 1' <<<"$status_json"
+grep -q "\"default\": \"$DEFAULT_VERSION\"" <<<"$status_json"
+grep -q '"ok": true' <<<"$status_json"
+version_json="$("$bin" version --json)"
+grep -q '"schema": 1' <<<"$version_json"
+rc=0; "$bin" exec --no-install 1.99.0 -- go version >/dev/null 2>&1 || rc=$?
+[[ "$rc" -eq 125 ]] || { echo "exec of a missing version with --no-install exited $rc, want 125" >&2; exit 1; }
+rc=0; "$bin" exec "$PROJECT_VERSION" -- go bogus-subcommand >/dev/null 2>&1 || rc=$?
+[[ "$rc" -eq 2 ]] || { echo "the command's own status was not passed through (got $rc, want 2)" >&2; exit 1; }
+rc=0; "$bin" use 9.9.9 >/dev/null 2>&1 || rc=$?
+[[ "$rc" -eq 3 ]] || { echo "use of an uninstalled version exited $rc, want 3" >&2; exit 1; }
+
 # One full list call: both sections, installed versions are not repeated under
 # Available, and the newest stable release is marked exactly once.
 full_list="$("$bin" list)"
