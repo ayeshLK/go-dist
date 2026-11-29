@@ -432,7 +432,9 @@ out="$(inst "$h" /bin/zsh PATH="$h/.local/bin:$PATH")"
 # With the executable gone, a new shell starts silently, even under set -e.
 h="$(new_home)"; inst "$h" /bin/zsh >/dev/null; inst "$h" /bin/bash >/dev/null
 rm "$h/.local/bin/go-dist"
-check_eq "zsh starts silently with the executable gone" "$(env -i HOME="$h" PATH=/usr/bin:/bin zsh -i -c 'echo ok' 2>&1)" "ok"
+if command -v zsh >/dev/null 2>&1; then
+  check_eq "zsh starts silently with the executable gone" "$(env -i HOME="$h" PATH=/usr/bin:/bin "$(command -v zsh)" -i -c 'echo ok' 2>&1)" "ok"
+fi
 check_eq "bash under set -e starts silently with the executable gone" "$(for f in "$h"/.bash_profile "$h"/.bashrc; do [[ -f "$f" ]] && env -i HOME="$h" PATH=/usr/bin:/bin bash --noprofile --norc -c "set -e; . '$f'; echo ok" 2>&1; done)" "ok"
 
 # End to end with real shells: a new terminal, and an open one that sources the profile, find the managed go.
@@ -654,9 +656,11 @@ done
 h="$(new_home)"; printf 'export A=1\n' > "$h/.zshrc"; printf 'export A=1\n' > "$h/.bashrc"
 inst "$h" /bin/zsh >/dev/null; inst "$h" /bin/bash PATH="$work/uname-linux:$PATH" >/dev/null
 uninst "$h" /bin/zsh >/dev/null
-check_eq "zsh starts silently after the uninstall" "$(env -i HOME="$h" PATH=/usr/bin:/bin zsh -i -c 'echo ok; echo "[$GODIST_INIT]"; type go-dist 2>&1 | head -1' 2>&1)" "ok
+if command -v zsh >/dev/null 2>&1; then
+  check_eq "zsh starts silently after the uninstall" "$(env -i HOME="$h" PATH=/usr/bin:/bin "$(command -v zsh)" -i -c 'echo ok; echo "[$GODIST_INIT]"; type go-dist 2>&1 | head -1' 2>&1)" "ok
 []
 go-dist not found"
+fi
 check_eq "bash starts silently after the uninstall" "$(env -i HOME="$h" PATH=/usr/bin:/bin bash --noprofile --norc -c ". '$h/.bashrc'; echo ok; echo \"[\${GODIST_INIT:-}]\"" 2>&1)" "ok
 []"
 

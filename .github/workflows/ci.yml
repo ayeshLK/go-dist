@@ -116,10 +116,6 @@ jobs:
           cache: false
       - name: Test release build
         run: bash scripts/test-release-assets.sh
-      - name: Test installer trust checks
-        run: bash scripts/test-installer-trust.sh
-      - name: Test release configuration
-        run: bash scripts/test-release-config.sh
       - name: Install shells for the shell integration test
         shell: bash
         run: |
@@ -129,6 +125,10 @@ jobs:
           else
             brew install fish
           fi
+      - name: Test installer trust checks
+        run: bash scripts/test-installer-trust.sh
+      - name: Test release configuration
+        run: bash scripts/test-release-config.sh
       - name: Test shell integration
         env:
           GODIST_REQUIRE_SHELLS: '1'

@@ -110,7 +110,7 @@ run_in() {
     fish) set -- --no-config -c "$script" ;;
     *) set -- -c "$script" ;;
   esac
-  env -i HOME="$HOME" PATH="$path" GDBIN="$gd" BIN="$bin" OTHER="$other" ${EXTRA_ENV[@]+"${EXTRA_ENV[@]}"} "$exe" "$@" 2>&1
+  env -i HOME="$HOME" PATH="$path" GDBIN="$gd" BIN="$bin" OTHER="$other" ${EXTRA_ENV[@]+"${EXTRA_ENV[@]}"} "$exe" "$@" 2>&1 || true   # the status of the last command (fish: 127 for a missing one) is not under test; the output is
 }
 
 posix_count='printf %s "$PATH" | tr : "\n" | grep -cx "$BIN" || true'

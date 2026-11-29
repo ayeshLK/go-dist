@@ -408,6 +408,7 @@ func TestUninstallWithAStrayGoLinkAndNoUsableDefaultJustClearsIt(t *testing.T) {
 
 func runUninstall(t *testing.T, s *store, version string) (stdout, stderr string, err error) {
 	t.Helper()
+	t.Setenv(initEnv, "1") // these tests are about the uninstall output, not the PATH guidance
 	var out, errOut bytes.Buffer
 	err = uninstallCommand(s, version, &out, &errOut, s.bin+":/usr/bin")
 	return out.String(), errOut.String(), err
