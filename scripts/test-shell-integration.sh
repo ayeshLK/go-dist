@@ -209,9 +209,9 @@ $want_type" ;;
     fi
     check "$shell: arguments and exit status pass through" "$out" "$want_version
 status=0
-status=1
-status=1
-status=1"
+status=2
+status=3
+status=2"
   fi
 
   # GODIST_HOME moves the managed bin directory.

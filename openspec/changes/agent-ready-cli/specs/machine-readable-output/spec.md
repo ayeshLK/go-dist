@@ -39,7 +39,7 @@ go-dist commands other than `exec` SHALL exit with a status that says what kind 
 
 #### Scenario: The table
 - **WHEN** a command other than `exec` finishes
-- **THEN** its status is 0 for success; 1 for a failure not listed here, including a checksum mismatch; 2 for a usage error or an invalid argument; 3 when a requested version is not installed; 4 when a network resource is unreachable, which may succeed on retry; 5 when `go-dist status` found a problem; 6 when the requested release does not exist or has no archive for this platform, which will not succeed on retry; and 130 or 143 when interrupted by SIGINT or SIGTERM
+- **THEN** its status is 0 for success; 1 for a failure not listed here, including a checksum mismatch and other HTTP client errors; 2 for a usage error or an invalid argument; 3 when a requested version is not installed; 4 when a network resource is unreachable or the server answered 5xx, 408, or 429, which may succeed on retry; 5 when `go-dist status` found a problem; 6 when the requested release does not exist, has no archive for this platform, or the server answered 404 or 410, which will not succeed on retry; and 130 or 143 when interrupted by SIGINT or SIGTERM
 
 #### Scenario: Usage error
 - **WHEN** a user runs `go-dist use` with no version or `go-dist install --bogus`
@@ -62,6 +62,10 @@ go-dist commands other than `exec` SHALL exit with a status that says what kind 
 - **GIVEN** the release list loads and has no Go 1.99.0 for this platform
 - **WHEN** a user runs `go-dist install 1.99.0`
 - **THEN** the exit status is 6, not 4
+
+#### Scenario: HTTP status classes
+- **WHEN** a release-list or download request is answered with 503, then with 404, then with 403
+- **THEN** the exit statuses are 4, 6, and 1 respectively
 
 #### Scenario: Checksum mismatch
 - **GIVEN** a downloaded archive does not match its published checksum

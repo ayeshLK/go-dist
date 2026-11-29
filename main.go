@@ -84,7 +84,7 @@ func execute(cmd func(context.Context) error, errOut io.Writer, sigs <-chan os.S
 		return 0
 	case sig == nil:
 		fmt.Fprintln(errOut, "go-dist:", err)
-		return 1
+		return exitStatus(err)
 	case err == nil:
 		fmt.Fprintln(errOut, "go-dist: interrupted after the change was already being applied; it completed")
 	case err == context.Canceled:
@@ -104,8 +104,11 @@ func runContext(ctx context.Context, args []string, out, errOut io.Writer, pathE
 		return err
 	}
 	if args[0] == "version" {
+		if len(args) == 2 && args[1] == "--json" {
+			return writeJSON(out, versionJSON{Schema: jsonSchema, Version: cliVersion})
+		}
 		if len(args) != 1 {
-			return errors.New("usage: go-dist version")
+			return usageError("usage: go-dist version [--json]")
 		}
 		_, err := fmt.Fprintf(out, "go-dist %s\n", cliVersion)
 		return err
@@ -120,10 +123,10 @@ func runContext(ctx context.Context, args []string, out, errOut io.Writer, pathE
 		fs := flag.NewFlagSet("install", flag.ContinueOnError)
 		fs.SetOutput(errOut)
 		if err := fs.Parse(args[1:]); err != nil {
-			return err
+			return withStatus(statusUsage, err)
 		}
 		if fs.NArg() > 1 {
-			return errors.New("usage: go-dist install [<version>|latest]")
+			return usageError("usage: go-dist install [<version>|latest]")
 		}
 		if fs.NArg() == 1 && fs.Arg(0) != "latest" {
 			if _, err := parseVersion(fs.Arg(0)); err != nil {
@@ -143,7 +146,7 @@ func runContext(ctx context.Context, args []string, out, errOut io.Writer, pathE
 		}
 		return installCommand(store, fs.Arg(0), out, errOut, pathEnv)
 	case "list":
-		offline, err := parseListArgs(args[1:])
+		offline, asJSON, err := parseListArgs(args[1:])
 		if err != nil {
 			return err
 		}
@@ -151,11 +154,11 @@ func runContext(ctx context.Context, args []string, out, errOut io.Writer, pathE
 		if err != nil {
 			return err
 		}
-		return listCommand(store, offline, out, errOut)
+		return listCommandOpts(store, offline, asJSON, out, errOut)
 	case "uninstall":
 		// A flag-looking argument is a usage error, not a version name.
 		if len(args) != 2 || strings.HasPrefix(args[1], "-") {
-			return errors.New("usage: go-dist uninstall <version>")
+			return usageError("usage: go-dist uninstall <version>")
 		}
 		version, err := parseVersion(args[1])
 		if err != nil {
@@ -168,9 +171,13 @@ func runContext(ctx context.Context, args []string, out, errOut io.Writer, pathE
 		return uninstallCommand(store, version, out, errOut, pathEnv)
 	case "init":
 		return initCommand(args[1:], os.Getenv("SHELL"), out)
+	case "status":
+		return statusCommand(args[1:], out, pathEnv)
+	case "exec":
+		return execCommand(ctx, args[1:], errOut, pathEnv)
 	case "use":
 		if len(args) != 2 {
-			return errors.New("usage: go-dist use <version>")
+			return usageError("usage: go-dist use <version>")
 		}
 		version, err := parseVersion(args[1])
 		if err != nil {
@@ -186,7 +193,7 @@ func runContext(ctx context.Context, args []string, out, errOut io.Writer, pathE
 		fmt.Fprintf(out, "Using Go %s as the machine-wide default\n", version)
 		return store.pathGuidance(out, pathEnv, guidanceDefault)
 	default:
-		return fmt.Errorf("unknown command %q; run 'go-dist --help' for usage", args[0])
+		return usageErrorf("unknown command %q; run 'go-dist --help' for usage", args[0])
 	}
 }
 
@@ -223,46 +230,77 @@ func installCommand(store *store, version string, out, errOut io.Writer, pathEnv
 	return store.pathGuidance(out, pathEnv, guidanceDefault)
 }
 
-// parseListArgs parses the arguments of list. Anything other than --offline is
-// a usage error, reported before anything is created on disk.
-func parseListArgs(args []string) (offline bool, err error) {
+// parseListArgs parses the arguments of list. Anything other than --offline and
+// --json is a usage error, reported before anything is created on disk.
+func parseListArgs(args []string) (offline, asJSON bool, err error) {
 	fs := flag.NewFlagSet("list", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	off := fs.Bool("offline", false, "")
+	js := fs.Bool("json", false, "")
 	if err := fs.Parse(args); err != nil || fs.NArg() > 0 {
-		return false, errors.New("usage: go-dist list [--offline]")
+		return false, false, usageError("usage: go-dist list [--offline] [--json]")
 	}
-	return *off, nil
+	return *off, *js, nil
 }
 
 // listCommand prints the installed versions and, unless offline, the stable
 // releases available to install. If the release list cannot be fetched it
 // still prints what is installed, warns on errOut, and succeeds.
 func listCommand(store *store, offline bool, out, errOut io.Writer) error {
+	return listCommandOpts(store, offline, false, out, errOut)
+}
+
+// listCommandOpts is listCommand with the choice of the JSON form, which prints
+// the same values as one object on out, with every warning still on errOut.
+func listCommandOpts(store *store, offline, asJSON bool, out, errOut io.Writer) error {
 	installed, err := store.installedNames()
 	if err != nil {
 		return err
 	}
 	active := store.active()
-	if offline {
-		_, err = io.WriteString(out, renderList(installed, active, nil))
-		return err
+	status := "offline"
+	var remote *remoteView
+	if !offline {
+		status = "ok"
+		deadline := store.listDeadline
+		if deadline == 0 {
+			deadline = listReleaseTimeout
+		}
+		releases, err := store.releaseListWithin(deadline)
+		if err != nil {
+			fmt.Fprintf(errOut, "warning: could not fetch the available releases from go.dev: %v (use --offline to skip this)\n", err)
+			status = "unreachable"
+		} else {
+			groups, anyStable := availableGroups(releases, runtime.GOOS, runtime.GOARCH, installed)
+			latest, _ := resolveLatest(releases, runtime.GOOS, runtime.GOARCH)
+			remote = &remoteView{Groups: groups, AnyStable: anyStable, Latest: latest, GOOS: runtime.GOOS, GOARCH: runtime.GOARCH}
+		}
 	}
-	deadline := store.listDeadline
-	if deadline == 0 {
-		deadline = listReleaseTimeout
+	if asJSON {
+		return writeJSON(out, buildListJSON(installed, active, status, remote))
 	}
-	releases, err := store.releaseListWithin(deadline)
-	if err != nil {
-		fmt.Fprintf(errOut, "warning: could not fetch the available releases from go.dev: %v (use --offline to skip this)\n", err)
-		_, err = io.WriteString(out, renderList(installed, active, nil))
-		return err
-	}
-	groups, anyStable := availableGroups(releases, runtime.GOOS, runtime.GOARCH, installed)
-	latest, _ := resolveLatest(releases, runtime.GOOS, runtime.GOARCH)
-	remote := &remoteView{Groups: groups, AnyStable: anyStable, Latest: latest, GOOS: runtime.GOOS, GOARCH: runtime.GOARCH}
 	_, err = io.WriteString(out, renderList(installed, active, remote))
 	return err
+}
+
+// buildListJSON assembles the --json form of list from the same values the text
+// form renders.
+func buildListJSON(installed []string, active, status string, remote *remoteView) listJSON {
+	res := listJSON{Schema: jsonSchema, Installed: append([]string{}, installed...), AvailableStatus: status}
+	if active != "" {
+		res.Default = &active
+	}
+	if remote != nil {
+		if remote.Latest != "" {
+			latest := remote.Latest
+			res.Latest = &latest
+		}
+		res.Available = []string{}
+		for _, g := range remote.Groups {
+			res.Available = append(res.Available, g.Versions...)
+		}
+	}
+	return res
 }
 
 // uninstallCommand removes an installed version. Removing the default switches
@@ -310,7 +348,7 @@ type projectEnv struct{ gowork, gotoolchain string }
 func installProjectCommand(store *store, dir string, env projectEnv, out, errOut io.Writer, pathEnv string) error {
 	pf, err := findProjectFile(dir, env.gowork)
 	if errors.Is(err, errNoProject) {
-		return errors.New("usage: go-dist install <version>; with no version it must run inside a Go module or workspace, to install the toolchain that project requires")
+		return usageError("usage: go-dist install <version>; with no version it must run inside a Go module or workspace, to install the toolchain that project requires")
 	}
 	if err != nil {
 		return err

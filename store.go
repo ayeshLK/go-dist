@@ -81,8 +81,16 @@ func newStoreContext(ctx context.Context, notice io.Writer) (*store, error) {
 		return nil, err
 	}
 	s.ctx, s.notice = ctx, notice
+	if storeTestHook != nil {
+		storeTestHook(s)
+	}
 	return s, nil
 }
+
+// storeTestHook, when set by a test, adjusts the store newStoreContext returns,
+// for example to point it at an in-memory release feed.
+var storeTestHook func(*store)
+
 func newStoreAt(root string) (*store, error) {
 	abs, err := filepath.Abs(root)
 	if err != nil {
@@ -198,7 +206,7 @@ func (s *store) use(version string) error {
 func (s *store) useLocked(v string) error {
 	target := filepath.Join(s.versions, v)
 	if st, err := os.Stat(filepath.Join(target, "bin", "go")); err != nil || st.IsDir() {
-		return fmt.Errorf("Go %s is not installed", v)
+		return withStatus(statusNotInstalled, fmt.Errorf("Go %s is not installed", v))
 	}
 	if err := os.MkdirAll(s.bin, 0755); err != nil {
 		return err
@@ -296,7 +304,7 @@ func (s *store) releaseListWithin(d time.Duration) ([]release, error) {
 	defer cancel()
 	releases, err := fetchReleases(ctx, s.client(), url)
 	if err != nil {
-		return nil, s.cancelled(err)
+		return nil, unavailable(s.cancelled(err))
 	}
 	s.releases = releases
 	return releases, nil
@@ -401,7 +409,7 @@ func (s *store) stage(v string) (*stagedToolchain, error) {
 	}
 	selected := selectArtifact(releases, v, runtime.GOOS, runtime.GOARCH)
 	if selected == nil {
-		return nil, fmt.Errorf("Go %s is unavailable for %s/%s", v, runtime.GOOS, runtime.GOARCH)
+		return nil, withStatus(statusNoRelease, fmt.Errorf("Go %s is unavailable for %s/%s", v, runtime.GOOS, runtime.GOARCH))
 	}
 	base := s.downloadBase
 	if base == "" {
@@ -414,11 +422,11 @@ func (s *store) stage(v string) (*stagedToolchain, error) {
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, s.cancelled(fmt.Errorf("download %s: %w", url, err))
+		return nil, unavailable(s.cancelled(fmt.Errorf("download %s: %w", url, err)))
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("download %s: %s", url, resp.Status)
+		return nil, httpFailure(resp.StatusCode, fmt.Errorf("download %s: %s", url, resp.Status))
 	}
 	if err = s.ensureTmp(); err != nil {
 		return nil, err
@@ -430,8 +438,12 @@ func (s *store) stage(v string) (*stagedToolchain, error) {
 	tmpName := tmp.Name()
 	defer os.Remove(tmpName)
 	h := sha256.New()
-	if _, err = io.Copy(io.MultiWriter(tmp, h), resp.Body); err != nil {
+	body := &tagReader{r: resp.Body}
+	if _, err = io.Copy(io.MultiWriter(tmp, h), body); err != nil {
 		tmp.Close()
+		if body.err != nil {
+			return nil, unavailable(s.cancelled(err)) // the connection failed mid-download
+		}
 		return nil, s.cancelled(err)
 	}
 	if err = tmp.Close(); err != nil {
@@ -616,9 +628,24 @@ func fetchReleases(ctx context.Context, c *http.Client, url string) ([]release, 
 	}
 	defer r.Body.Close()
 	if r.StatusCode != 200 {
-		return nil, fmt.Errorf("fetch release list: %s", r.Status)
+		return nil, httpFailure(r.StatusCode, fmt.Errorf("fetch release list: %s", r.Status))
 	}
 	var out []release
 	err = json.NewDecoder(r.Body).Decode(&out)
 	return out, err
+}
+
+// tagReader remembers a read error, so a failure to read the network can be told
+// apart from a failure to write the file when the copy between them fails.
+type tagReader struct {
+	r   io.Reader
+	err error
+}
+
+func (t *tagReader) Read(p []byte) (int, error) {
+	n, err := t.r.Read(p)
+	if err != nil && err != io.EOF {
+		t.err = err
+	}
+	return n, err
 }

@@ -78,7 +78,7 @@ func resolveLatest(releases []release, goos, arch string) (string, error) {
 		}
 	}
 	if best == "" {
-		return "", fmt.Errorf("no stable Go release is available for %s/%s", goos, arch)
+		return "", withStatus(statusNoRelease, fmt.Errorf("no stable Go release is available for %s/%s", goos, arch))
 	}
 	return best, nil
 }
