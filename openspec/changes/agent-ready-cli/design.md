@@ -1,0 +1,55 @@
+## Context
+
+See proposal.md. go-dist is a short-lived CLI: no daemon, state in the go-dist home, commands that change state take a lock for a short step. Errors are plain `error` values printed by `execute` with exit status 1; only signals produce other statuses. `list` prints prose. The project-selection logic (`findProjectFile`, `selectToolchain`, `toolchainBase`) and the shell diagnosis (`diagnosePath`) already exist and are used by `install` and the guidance after `use`. `provision` installs a version without changing the default.
+
+## Goals / Non-Goals
+
+**Goals:**
+- An agent can run a command under a chosen Go, diagnose a wrong or missing `go`, and read results, without parsing prose and without changing shared state.
+- Nothing about existing text output or successful behavior changes.
+
+**Non-Goals:**
+- An MCP server; it will wrap these commands in a later change and needs the stdout/stderr discipline set here.
+- Making `use` safe for parallel agents; the guidance is to use `exec`.
+- Windows; `exec` uses the Unix `exec` call and go-dist supports Linux and macOS.
+
+## Decisions
+
+### Exit statuses come from typed errors
+
+Commands keep returning `error`. A small set of sentinel errors (usage or invalid argument, not installed, unavailable) is wrapped at the places those conditions arise, and `execute` maps an error to a status with `errors.Is`: usage 2, not installed 3, unavailable 4, anything else 1, plus 5 from `status` and the signal statuses as today. The wrapping sits where the condition is known (`parseVersion`, the not-installed checks, the HTTP fetches for the release list and downloads), so messages do not change. Alternative: a table of message substrings (brittle), or a status per command (loses the meaning). Statuses 2 to 5 refine what was 1, which is compatible with anything that only tests for non-zero.
+
+### `exec` replaces the process
+
+After validating arguments and provisioning the version if needed, `exec` builds the environment and calls the Unix `exec` system call, so go-dist is gone and the command owns the terminal, signals, and exit status exactly, with nothing to forward and no wrapper exit code to get wrong. The command name is resolved against the new `PATH` (so `go` is the chosen version's) before the call; a name that is not found exits 127 and one that is not executable 126, as a shell does. go-dist's own failures use 125 (the convention `docker run` uses), so a caller can tell "go-dist failed" from "the command failed" even when the command exits 2 or 3. The command's environment is the caller's with `PATH` prefixed by the version's `bin`, `GOROOT` set to the version, and `GOTOOLCHAIN=local` so a project's `toolchain` line cannot replace the version the caller asked for; nothing else is touched.
+
+On-demand installation uses `provision`, which leaves the default alone, and writes its messages to standard error. This matters now because the command's standard output must hold only its own output. `--no-install` turns a missing version into a 125 failure before anything is downloaded.
+
+Alternative: spawn the command as a child and wait. Rejected because it needs signal forwarding and exit-status translation for no benefit, and it would make go-dist's status ambiguous with the command's.
+
+### `status` assembles what exists
+
+`status` computes three sections with the existing functions: the managed state (installed names, default, home) without creating the home; the shell (`diagnosePath` with the caller's `PATH`, which says whether the managed `go` wins, which one does, or that none is found); and the project (`findProjectFile`, `selectToolchain` with the base `toolchainBase` gives, and whether the required version is installed). Each problem carries a `fix` string that reuses the guidance text. It exits 0 when there is no problem and 5 when there is, printing the whole report either way. The human form is short aligned lines; the JSON form is the same data.
+
+### JSON contract
+
+`--json` prints one object, built from Go structs, with `schema: 1` first. Errors never go to standard output in either mode, so a caller can parse standard output when the status is 0 (and for `status`, 5) and read standard error otherwise. Fields are only added within a schema number; removing or changing one bumps it and is recorded in the changelog. Sketches: `version` has `schema` and `version`; `list` has `schema`, `default` (string or null), `installed` (array), `latest` and `available` (null when unknown, as in `--offline` or when the release list cannot be reached); `status` has `schema`, `ok`, `version`, `home`, `default`, `installed`, `shell` (`go`, `managed`, `fix`), and `project` (`file`, `requires`, `satisfied`, `fix`, or null outside a project).
+
+### Standard output is reserved
+
+Anything that is not a command's result goes to standard error: installation progress, lock-wait notices, warnings. `list` already sends its fetch failure to standard error; `exec` and the JSON paths are held to it by tests, and the later MCP server depends on the same rule.
+
+### Documentation for agents
+
+`AGENTS.md` at the repository root says, in a page: prefer `go-dist exec <version> -- <command>` over `use`; run `go-dist status --json` when `go` is missing or wrong; the exit statuses and the JSON schema number. The README gets a short "For agents" section that points to it, its commands live in fenced blocks, and the existing drift test is extended to check those commands against the help table.
+
+## Risks / Trade-offs
+
+- [A new exit status confuses a script that compared to exactly 1] → The statuses refine failures that were 1 and are listed in help and `AGENTS.md`; success and signal statuses are unchanged.
+- [`exec` being general lets a caller run any program] → It is a CLI the user already could use a shell for; the narrower, `go`-only form is reserved for the MCP change, where a tool permission would otherwise mean "any command".
+- [JSON fields drift from the text output] → Both are built from the same computed values, and tests compare a JSON field with the corresponding text for each command.
+- [`status` problem text drifts from the guidance printed after `use`] → The `fix` strings come from the same functions the guidance uses.
+
+## Migration Plan
+
+None. Nothing stored changes, and existing invocations behave as before apart from the refined statuses.
