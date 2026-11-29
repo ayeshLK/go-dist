@@ -479,6 +479,21 @@ The CLI SHALL leave no scratch files behind when a command is interrupted, SHALL
 - **WHEN** a user runs `go-dist install`
 - **THEN** the other command's scratch files are left alone
 
+#### Scenario: Link leftovers from a killed switch are removed
+- **GIVEN** a temporary link from changing the default remains in the managed directories from a go-dist process that no longer exists
+- **WHEN** a user runs `go-dist install` or `go-dist uninstall`
+- **THEN** that link is removed before the command proceeds
+
+#### Scenario: A running command's temporary links are kept
+- **GIVEN** another go-dist command is running and is in the middle of changing the default
+- **WHEN** a user runs `go-dist install`
+- **THEN** the other command's temporary links are left alone
+
+#### Scenario: Other files in the managed directories are kept
+- **GIVEN** the managed directories hold files that are not temporary links from go-dist
+- **WHEN** leftovers are removed
+- **THEN** those files are left alone
+
 #### Scenario: Concurrent installs of the same version
 - **GIVEN** two `go-dist install` commands for the same version run at the same time
 - **WHEN** both finish
