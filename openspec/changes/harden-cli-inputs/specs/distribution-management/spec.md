@@ -1,0 +1,50 @@
+## ADDED Requirements
+
+### Requirement: Version arguments are validated the same way by every command
+`go-dist install`, `go-dist use`, and `go-dist uninstall` SHALL accept a version with or without a leading `go` and surrounding whitespace, accept only the forms Go releases use (numeric major, minor, optional patch, and an optional `rc` or `beta` prerelease), and reject anything else with an invalid-version error before any network or filesystem access. For Go 1.21 and later, a version with no patch component SHALL be rejected with a hint to give a full version and to run `go-dist list`.
+
+#### Scenario: A prefix and spaces are accepted
+- **WHEN** a user runs `go-dist use go1.25.0` or `go-dist uninstall " 1.25.0"`
+- **THEN** the command treats the version as 1.25.0
+
+#### Scenario: A path-like or hidden name is invalid everywhere
+- **WHEN** a user gives `../x`, `.hidden`, `1.25/0`, or an empty string to `install`, `use`, or `uninstall`
+- **THEN** each command reports an invalid Go version and nothing is downloaded or changed
+
+#### Scenario: Invalid versions fail before the network
+- **WHEN** a user runs `go-dist install .hidden` with no network available
+- **THEN** the error is the invalid-version error and no request was made
+
+#### Scenario: A version with no patch component
+- **WHEN** a user runs `go-dist install 1.26`
+- **THEN** the CLI reports that 1.26 is not a release, suggests a full version such as 1.26.2, and points to `go-dist list`
+
+#### Scenario: Older releases without a patch component
+- **WHEN** a user runs `go-dist install 1.20`
+- **THEN** the version is accepted as a possible release, because Go versions before 1.21 have no `.0` suffix
+
+### Requirement: Commands report the cleaned version
+`go-dist install`, `go-dist use`, and `go-dist uninstall` SHALL name the version in their output in its cleaned form, without a leading `go` or surrounding whitespace, however the user typed it.
+
+#### Scenario: Use with a prefix
+- **GIVEN** Go 1.25.0 is installed
+- **WHEN** a user runs `go-dist use go1.25.0`
+- **THEN** the output says `Using Go 1.25.0 as the machine-wide default`
+
+#### Scenario: Uninstall with a prefix
+- **GIVEN** Go 1.25.0 is installed
+- **WHEN** a user runs `go-dist uninstall go1.25.0`
+- **THEN** the output says `Removed Go 1.25.0`
+
+### Requirement: Argument errors create nothing
+A command given arguments it cannot accept SHALL report the usage or invalid-version error before it creates, marks, or locks the go-dist home, and SHALL leave the machine as it was.
+
+#### Scenario: Unknown flag and wrong arity for install
+- **GIVEN** no go-dist home exists
+- **WHEN** a user runs `go-dist install --bogus` or `go-dist install a b`
+- **THEN** the usage error is reported and no go-dist home is created
+
+#### Scenario: Invalid version for any command
+- **GIVEN** no go-dist home exists
+- **WHEN** a user runs `go-dist use ../x`, `go-dist uninstall .hidden`, or `go-dist install ""`
+- **THEN** the invalid-version error is reported and no go-dist home is created
