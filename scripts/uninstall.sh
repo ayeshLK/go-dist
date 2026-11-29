@@ -39,7 +39,9 @@ marker_line="go-dist home"
 
 die() { echo "go-dist uninstall: $*" >&2; exit 1; }
 
-# go_dist_home prints the go-dist home by the rules the CLI uses: GODIST_HOME
+# go_dist_home prints the go-dist home by the rules the CLI uses (except that the
+# CLI also normalises "." and ".." components and repeated slashes, which this
+# script does not; the marker requirement keeps that safe): GODIST_HOME
 # when set and non-empty (it must be absolute; trailing slashes are ignored),
 # otherwise $HOME/.go-dist. An unset, empty, or relative HOME, and a relative
 # GODIST_HOME, are refused. Nothing is removed before this succeeds.

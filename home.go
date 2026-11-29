@@ -34,7 +34,10 @@ const homeEnv = "GODIST_HOME"
 // absolute: os.UserHomeDir returns a relative HOME as it is, and filepath.Abs
 // would then silently anchor the state at the working directory. An empty
 // GODIST_HOME counts as unset. The result is cleaned, so a trailing slash is
-// ignored. uninstall.sh applies the same rules.
+// ignored. uninstall.sh applies the same rules, except that it does not
+// normalise "." and ".." components or repeated slashes inside the path the way
+// filepath.Clean does; with a symlink in such a path the two could name different
+// directories, which at worst makes a purge refuse, because the marker is required.
 func goDistHome() (string, error) {
 	if dir := os.Getenv(homeEnv); dir != "" {
 		if !filepath.IsAbs(dir) {
@@ -91,7 +94,10 @@ const markerTempPrefix = homeMarker + ".tmp-"
 // marker's name. The link fails if the marker exists, so an existing marker is
 // never rewritten (another run having created it first is success), and no
 // reader ever sees a marker that is empty or partly written. On a filesystem
-// without hard links it falls back to an exclusive create.
+// without hard links it falls back to an exclusive create, which is not atomic:
+// there, a parallel first run can briefly see an empty marker and refuse the
+// home (a rerun succeeds). Such filesystems are rare, and the marker is still
+// never rewritten and never adopted over a non-empty unmarked directory.
 func writeMarker(root string) error {
 	marker := filepath.Join(root, homeMarker)
 	f, err := os.CreateTemp(root, markerTempPrefix+"*")

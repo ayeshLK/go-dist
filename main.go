@@ -363,8 +363,8 @@ Commands:
   use <version>      Select the default for ordinary go commands
   version            Print the go-dist version
 
-Distributions and activation state are stored in your user config directory
-(typically ~/.config/go-dist on Linux or ~/Library/Application Support/go-dist on macOS).
+Distributions and activation state are stored in the go-dist home: ~/.go-dist,
+or the absolute directory named by GODIST_HOME.
 Add its bin directory to PATH as shown by the command when prompted.`)
 }
 

@@ -107,7 +107,7 @@ func (s *store) active() string {
 }
 
 // Link layout. Every link is relative to the directory holding it, so the whole
-// config directory can be moved:
+// go-dist home can be moved:
 //
 //	active  -> versions/X               the only link a switch replaces
 //	bin/go  -> ../active/bin/go         written once; follows the default

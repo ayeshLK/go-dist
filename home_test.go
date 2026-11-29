@@ -519,3 +519,21 @@ func TestADirectoryWithTemporaryFilesAndOtherEntriesIsNotAdopted(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+func TestHelpDescribesTheGoDistHome(t *testing.T) {
+	var out, errOut bytes.Buffer
+	if err := run([]string{"--help"}, &out, &errOut, "/usr/bin"); err != nil {
+		t.Fatal(err)
+	}
+	help := out.String()
+	for _, want := range []string{"go-dist home", "~/.go-dist", "GODIST_HOME"} {
+		if !strings.Contains(help, want) {
+			t.Errorf("--help does not mention %q:\n%s", want, help)
+		}
+	}
+	for _, stale := range []string{"config directory", "Application Support", ".config/go-dist"} {
+		if strings.Contains(help, stale) {
+			t.Errorf("--help still mentions the old location (%q):\n%s", stale, help)
+		}
+	}
+}
