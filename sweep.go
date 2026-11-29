@@ -28,10 +28,39 @@ import (
 // be before the sweep removes it.
 const legacyLeftoverAge = 24 * time.Hour
 
+// scratchQuietPeriod is how long a scratch entry whose owner looks dead must
+// have gone without a modification before the sweep removes it. Downloads and
+// extractions write continuously and the lock wait is far shorter, so a live
+// command, in any PID namespace sharing a clock with this one, never goes quiet
+// for this long.
+const scratchQuietPeriod = 10 * time.Minute
+
+// recentlyModified reports whether anything in path, or path itself, was
+// modified after cutoff. It does not follow links and stops at the first recent
+// file. A directory's own time changes only when its direct children do, so the
+// whole tree is looked at.
+func recentlyModified(path string, cutoff time.Time) bool {
+	recent := false
+	_ = filepath.WalkDir(path, func(p string, d os.DirEntry, err error) error {
+		if err != nil {
+			return nil // vanished or unreadable: judge by what can be seen
+		}
+		if info, err := d.Info(); err == nil && info.ModTime().After(cutoff) {
+			recent = true
+			return filepath.SkipAll
+		}
+		return nil
+	})
+	return recent
+}
+
 // processAlive reports whether a process with this pid exists. EPERM means it
-// exists but belongs to someone else, which counts as alive. It cannot see
-// processes in another PID namespace and treats a zombie as alive; both only
-// make the sweep skip an entry, which is the safe direction.
+// exists but belongs to someone else, which counts as alive. A zombie counts as
+// alive, which only makes the sweep skip an entry. A process in another PID
+// namespace, for example a container sharing the go-dist home, cannot be seen
+// and reports ESRCH like a dead one, so "not alive" is never enough to remove
+// anything: the sweep also requires the entry to have been quiet for
+// scratchQuietPeriod, which a live command's writes prevent.
 func processAlive(pid int) bool {
 	err := syscall.Kill(pid, 0)
 	return !errors.Is(err, syscall.ESRCH)
@@ -85,13 +114,16 @@ func leftoverLinkPid(name string, inBin bool) (int, bool) {
 // rules, applied to different entries so a live command's files are never
 // removed:
 //
-//   - An entry under tmp/ is removed only when its owning process is gone.
-//     Age is never used, so a clock that jumps forward cannot make a running
-//     command's files look old.
+//   - An entry under tmp/ is removed only when its owning process appears to be
+//     gone and nothing in it has changed for scratchQuietPeriod. Both are
+//     required: the pid test alone cannot see a process in another PID
+//     namespace, and the quiet period alone would let a clock that jumps
+//     forward remove a running command's files.
 //   - A temporary link left by a switch that was killed between writing it and
 //     renaming it into place (active.tmp-<pid>, go.tmp-<pid>,
-//     go<version>.tmp-<pid>) is removed when its owning process is gone. Only
-//     symlinks with exactly those names are touched.
+//     go<version>.tmp-<pid>) is removed when its owning process appears to be
+//     gone and the link is older than scratchQuietPeriod. Only symlinks with
+//     exactly those names are touched.
 //   - Leftovers from earlier builds carry no pid (<root>/download-*,
 //     versions/.install-*, versions/.uninstall-*) and are removed when more than
 //     a day old.
@@ -107,7 +139,10 @@ func (s *store) sweep() {
 	if entries, err := os.ReadDir(s.tmpPath()); err == nil {
 		for _, e := range entries {
 			if pid, ok := ownerPid(e.Name()); ok && !alive(pid) {
-				_ = os.RemoveAll(filepath.Join(s.tmpPath(), e.Name()))
+				p := filepath.Join(s.tmpPath(), e.Name())
+				if !recentlyModified(p, now().Add(-scratchQuietPeriod)) {
+					_ = os.RemoveAll(p)
+				}
 			}
 		}
 	}
@@ -121,7 +156,9 @@ func (s *store) sweep() {
 				continue
 			}
 			if pid, ok := leftoverLinkPid(e.Name(), inBin); ok && !alive(pid) {
-				_ = os.Remove(filepath.Join(dir, e.Name()))
+				if info, err := e.Info(); err == nil && now().Sub(info.ModTime()) > scratchQuietPeriod {
+					_ = os.Remove(filepath.Join(dir, e.Name()))
+				}
 			}
 		}
 	}

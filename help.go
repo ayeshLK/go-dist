@@ -61,6 +61,10 @@ Notes:
   - Ctrl-C stops the download, removes what it had written, and exits with
     status 130. Run it as often as you like from different terminals; commands
     wait for one another instead of corrupting the state.
+  - Scratch left by a killed command is removed once it has been untouched for
+    ten minutes, so a go-dist home shared with a container or VM is safe while
+    its clocks roughly agree. Every go-dist using a shared home must be
+    upgraded; an older one still cleans up immediately.
 
 Example:
   go-dist install 1.26.2
