@@ -26,4 +26,4 @@
 ## 6. Integration verification
 
 - [x] 6.1 Extend `scripts/smoke.sh`: in the isolated home, `go-dist exec <installed version> -- go version` reports that version without changing the default, `go-dist status --json` parses and reports the managed default, and `exec` of a missing version with `--no-install` exits 125. Verify the script passes locally and in the CI smoke matrix.
-- [ ] 6.2 Push the feature branch and open a pull request targeting `master` with a `feat:` title. Verify all CI jobs pass and record the PR URL in the handoff.
+- [x] 6.2 Push the feature branch and open a pull request targeting `master` with a `feat:` title. Verify all CI jobs pass and record the PR URL in the handoff. PR: https://github.com/ayeshLK/go-dist/pull/76
