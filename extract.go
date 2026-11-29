@@ -18,7 +18,6 @@ import (
 	"archive/tar"
 	"compress/gzip"
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -138,11 +137,11 @@ func extractTarGz(ctx context.Context, file, dest string) error {
 		}
 		name := filepath.Clean(h.Name)
 		if name == "." || filepath.IsAbs(name) || name == ".." || strings.HasPrefix(name, ".."+string(filepath.Separator)) {
-			return errors.New("unsafe archive path")
+			return errUnsafe("entry %q has an unsafe path", h.Name)
 		}
 		p := filepath.Join(dest, name)
 		if !strings.HasPrefix(p, dest+string(filepath.Separator)) {
-			return errors.New("unsafe archive path")
+			return errUnsafe("entry %q has an unsafe path", h.Name)
 		}
 		// Only the go directory is installed, and it must be a real directory.
 		if name != "go" && !strings.HasPrefix(name, "go"+string(filepath.Separator)) {
@@ -177,7 +176,15 @@ func extractTarGz(ctx context.Context, file, dest string) error {
 			}
 		case tar.TypeSymlink:
 			if filepath.IsAbs(h.Linkname) {
-				return errors.New("unsafe archive symlink")
+				return errUnsafe("symbolic link %q has an absolute target", h.Name)
+			}
+			// An early, lexical check that the target stays inside the go
+			// directory. It is not sufficient on its own (verifyLinks resolves the
+			// links physically afterwards), but it refuses an obvious escape before
+			// the link exists.
+			goDir := filepath.Join(dest, "go")
+			if t := filepath.Join(filepath.Dir(p), h.Linkname); t != goDir && !strings.HasPrefix(t, goDir+string(filepath.Separator)) {
+				return errUnsafe("symbolic link %q points outside the go directory", h.Name)
 			}
 			if e = os.MkdirAll(filepath.Dir(p), 0755); e != nil {
 				return e
@@ -189,11 +196,13 @@ func extractTarGz(ctx context.Context, file, dest string) error {
 			return fmt.Errorf("unsupported archive entry type %d", h.Typeflag)
 		}
 	}
-	if fi, err := os.Lstat(filepath.Join(dest, "go")); err == nil && (fi.Mode()&os.ModeSymlink != 0 || !fi.IsDir()) {
+	goDir := filepath.Join(dest, "go")
+	fi, err := os.Lstat(goDir)
+	if err != nil {
+		return nil // no go directory; the caller reports a missing toolchain
+	}
+	if fi.Mode()&os.ModeSymlink != 0 || !fi.IsDir() {
 		return errUnsafe("the go entry is not a real directory")
 	}
-	if _, err := os.Lstat(filepath.Join(dest, "go")); err == nil {
-		return verifyLinks(filepath.Join(dest, "go"))
-	}
-	return nil
+	return verifyLinks(goDir)
 }

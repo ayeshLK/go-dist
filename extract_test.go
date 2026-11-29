@@ -533,3 +533,50 @@ func TestGoodArchiveWithAContainedLinkInstalls(t *testing.T) {
 	}
 	assertNoScratch(t, s)
 }
+
+func TestErrorsAreUniform(t *testing.T) {
+	cases := []struct {
+		name    string
+		entries []entry
+		want    string
+	}{
+		{"absolute entry name", []entry{file("/tmp/x", 0644, "x")}, "unsafe archive: entry \"/tmp/x\" has an unsafe path"},
+		{"parent-climbing name", []entry{file("go/../../x", 0644, "x")}, "unsafe archive: entry \"go/../../x\" has an unsafe path"},
+		{"absolute link target", []entry{dirEntry("go", 0755), link("go/l", "/etc")}, "unsafe archive: symbolic link \"go/l\" has an absolute target"},
+		{"link that leaves go in its text", []entry{dirEntry("go", 0755), link("go/l", "../..")}, "unsafe archive: symbolic link \"go/l\" points outside the go directory"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			_, err := extractContained(t, writeArchive(t, c.entries...))
+			if err == nil || err.Error() != c.want {
+				t.Fatalf("err = %v, want %q", err, c.want)
+			}
+		})
+	}
+}
+
+func TestAnObviouslyEscapingLinkIsNeverCreated(t *testing.T) {
+	dest, err := extractContained(t, writeArchive(t, dirEntry("go", 0755), link("go/l", "../..")))
+	if err == nil {
+		t.Fatal("the archive was accepted")
+	}
+	if _, err := os.Lstat(filepath.Join(dest, "go", "l")); err == nil {
+		t.Fatal("the escaping link was created before being refused")
+	}
+}
+
+func TestALinkWhoseTextLeavesGoIsRefusedEvenIfItResolvesInside(t *testing.T) {
+	// go/s -> d/sub, so go/t -> s/../../x resolves physically to go/x, inside
+	// the toolchain, but its text climbs out of go/ before coming back. The
+	// early lexical check refuses it; no real release has such a link.
+	entries := []entry{
+		dirEntry("go/d/sub", 0755),
+		file("go/x", 0644, "x"),
+		link("go/s", "d/sub"),
+		link("go/t", "s/../../x"),
+	}
+	_, err := extractContained(t, writeArchive(t, entries...))
+	if err == nil || !strings.Contains(err.Error(), "points outside the go directory") {
+		t.Fatalf("err = %v", err)
+	}
+}
