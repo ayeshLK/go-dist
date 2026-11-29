@@ -472,3 +472,21 @@ func TestProjectInstallGuidanceIgnoresAnotherGoOnPath(t *testing.T) {
 		t.Fatalf("shadowing must not matter for a project install: %v\n%s", err, out)
 	}
 }
+
+func TestSameDirResolvesSymbolicLinks(t *testing.T) {
+	dir := t.TempDir()
+	real := filepath.Join(dir, "real")
+	if err := os.Mkdir(real, 0755); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(dir, "link")
+	if err := os.Symlink(real, link); err != nil {
+		t.Fatal(err)
+	}
+	if !sameDir(link, real) {
+		t.Error("a symlink to a directory should be the same directory")
+	}
+	if sameDir(real, filepath.Join(dir, "other")) {
+		t.Error("different directories must differ")
+	}
+}

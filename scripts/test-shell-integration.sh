@@ -123,7 +123,7 @@ for shell in "${shells[@]}"; do
 
   # The go-dist directory is not on PATH, and the managed go loses to another go until the code runs.
   if ((fishy)); then
-    out="$(run_in "$shell" "$other:$base_path" 'echo before=(go); echo gd=(command -v go-dist); @INIT@; echo after=(go); echo first=$PATH[1]; echo init=$GODIST_INIT; echo exported=(env | grep -c "^GODIST_INIT=1\$"); echo where=(command -v go)')"
+    out="$(run_in "$shell" "$other:$base_path" 'echo before=(go); set -l gd (command -v go-dist); echo "gd=$gd"; @INIT@; echo after=(go); echo first=$PATH[1]; echo init=$GODIST_INIT; echo exported=(env | grep -c "^GODIST_INIT=1\$"); echo where=(command -v go)')"
   else
     out="$(run_in "$shell" "$other:$base_path" 'echo "before=$(go)"; echo "gd=$(command -v go-dist || true)"; @INIT@; echo "after=$(go)"; echo "first=${PATH%%:*}"; echo "init=$GODIST_INIT"; echo "exported=$(env | grep -c "^GODIST_INIT=1$" || true)"; echo "where=$(command -v go)"')"
   fi
@@ -171,6 +171,8 @@ $base_path:|@BIN@:$base_path:
 /a:/b:/c|@BIN@:/a:/b:/c
 CASES
     out="$(run_in "$shell" "" '@INIT@; printf "%s\n" "$PATH"')"
+    # zsh on Linux replaces an empty PATH with its built-in default before any code runs.
+    [[ "$name" == zsh ]] && out="${out%%:*}"
     check "$shell: empty PATH" "$out" "$bin"
   fi
 

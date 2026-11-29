@@ -23,7 +23,7 @@ The installer also sets up your shell so `go-dist use` works in the terminal you
 | bash on macOS | the first of `~/.bash_profile`, `~/.bash_login`, `~/.profile` that exists, else `~/.bash_profile` | Terminal starts login shells, which skip `~/.bashrc` |
 | fish | `~/.config/fish/conf.d/go-dist.fish` | fish reads every file in `conf.d` |
 
-The block runs `go-dist init`, which puts the managed `bin` directory first on `PATH` and, in bash and zsh, makes `go-dist use`, `install`, and `uninstall` take effect in the same terminal. Open a new terminal or run `source ~/.zshrc` (your file) to start using it. Re-running the installer replaces the block in place; it never adds a second one. Set `GODIST_PROFILE` to a file to use that file instead, or `GODIST_NO_MODIFY_PROFILE=1` to leave every profile alone (the installer then prints the line to add). The setup applies to interactive shells; an IDE or a non-interactive script that does not read your startup file must put the managed `bin` directory on its own `PATH`.
+The block runs `go-dist init`, which puts the managed `bin` directory first on `PATH` and, in bash and zsh, makes `go-dist use`, `install`, and `uninstall` take effect in the same terminal. Open a new terminal or run `source ~/.zshrc` (your file) to start using it. Re-running the installer replaces the block in place; it never adds a second one. Set `GODIST_PROFILE` to a file to use that file instead (the block is written for the shell in `$SHELL`, so point it at a file that shell reads), or `GODIST_NO_MODIFY_PROFILE=1` to leave every profile alone (the installer then prints the line to add). The setup applies to interactive shells; an IDE or a non-interactive script that does not read your startup file must put the managed `bin` directory on its own `PATH`.
 
 **Update** by running the same command again. It replaces the executable atomically, never touches your go-dist home or the managed Go distributions in it, and says what it did: `installed go-dist 0.2.0 at ~/.local/bin/go-dist (previously 0.1.0)`, or `(already at this version)` when nothing changed. To pin a release, pass its tag:
 
@@ -43,7 +43,7 @@ To remove the go-dist home too, with every managed Go distribution in it, opt in
 curl -fsSL https://github.com/ayeshLK/go-dist/releases/latest/download/uninstall.sh | GODIST_PURGE=1 bash
 ```
 
-Afterwards, remove any `PATH` lines you added yourself for `~/.local/bin` or for go-dist's managed `bin` directory; the uninstaller only removes the block it wrote.
+Afterwards, remove any `PATH` lines you added yourself for `~/.local/bin` or for go-dist's managed `bin` directory; the uninstaller only removes the block it wrote, from every profile the installer can choose, whichever install directory that block names.
 
 The scripts are published as signed assets of each release, so a script change reaches you only through a reviewed, approved release; the one-liners fetch them from the latest stable release, not from a branch. A piped script is still code you run before you can read it, and no signature can be checked on a pipe. The route below lets you read and verify it first. If a download fails, `curl -f` makes the command fail instead of running an empty script. The one-liners work once the first release is published; until then, build from source.
 

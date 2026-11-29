@@ -154,9 +154,17 @@ func firstGoOnPath(pathEnv string) (dir, path string, found bool) {
 }
 
 func sameDir(a, b string) bool {
-	x, _ := filepath.Abs(a)
-	y, _ := filepath.Abs(b)
-	return x == y
+	return resolveDir(a) == resolveDir(b)
+}
+
+// resolveDir makes a directory comparable: absolute, with symbolic links
+// resolved when it exists (macOS /var is /private/var, for example).
+func resolveDir(p string) string {
+	abs, _ := filepath.Abs(p)
+	if real, err := filepath.EvalSymlinks(abs); err == nil {
+		return real
+	}
+	return abs
 }
 
 // diagnosePath compares what a terminal with pathEnv would run as go with the
