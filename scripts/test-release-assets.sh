@@ -14,7 +14,8 @@
 # limitations under the License.
 
 # Verifies the release build output: archive names and contents, checksums,
-# the asset allowlist, and the injected version in the host-target binary.
+# the published scripts, the asset allowlist, and the injected version in the
+# host-target binary.
 set -euo pipefail
 export LC_ALL=C   # stable sort order across platforms
 
@@ -48,26 +49,54 @@ else
   (cd "$dist" && grep -v '^#' SHA256SUMS | shasum -a 256 -c - >/dev/null) || fail "checksums"
 fi
 
+# The scripts are published unchanged and executable, and are not in the manifest.
+for script in install.sh uninstall.sh; do
+  [[ -f "$dist/$script" ]] || fail "release output is missing $script"
+  cmp -s "$repo/scripts/$script" "$dist/$script" || fail "$script differs from the repository copy"
+  [[ -x "$dist/$script" ]] || fail "$script is not executable"
+  ! grep -q "$script" "$dist/SHA256SUMS" || fail "$script must not be listed in the manifest"
+done
+
 # A non-empty output directory is refused.
 if bash "$repo/scripts/build-release.sh" "$version" "$dist" >/dev/null 2>&1; then
   fail "build into a non-empty directory should fail"
 fi
 
-# Asset allowlist: missing signatures fail, complete sets list 15 assets.
+# Asset allowlist: missing signatures fail, complete sets list exactly 21 assets
+# (seven files and a .sig and .pem for each).
 if bash "$repo/scripts/list-release-assets.sh" "$dist" >/dev/null 2>&1; then
   fail "listing without signatures should fail"
 fi
-for f in "$dist"/go-dist_*.tar.gz "$dist/SHA256SUMS"; do
+blobs=("$dist"/go-dist_*.tar.gz "$dist/SHA256SUMS" "$dist/install.sh" "$dist/uninstall.sh")
+for f in "${blobs[@]}"; do
   : > "$f.sig"; : > "$f.pem"
 done
 echo stray > "$dist/stray.txt"
 listed="$(bash "$repo/scripts/list-release-assets.sh" "$dist")"
-[[ "$(wc -l <<<"$listed" | tr -d ' ')" -eq 15 ]] || fail "expected 15 assets"
+[[ "$(wc -l <<<"$listed" | tr -d ' ')" -eq 21 ]] || fail "expected 21 assets"
 ! grep -q stray <<<"$listed" || fail "stray file must not be listed"
-rm "$dist/go-dist_${version}_linux_amd64.tar.gz.pem"
-if bash "$repo/scripts/list-release-assets.sh" "$dist" >/dev/null 2>&1; then
-  fail "listing with a missing certificate should fail"
-fi
+expected_assets="$( { for t in linux_amd64 linux_arm64 darwin_amd64 darwin_arm64; do echo "go-dist_${version}_${t}.tar.gz"; done; echo SHA256SUMS; echo install.sh; echo uninstall.sh; } | while read -r name; do echo "$name"; echo "$name.sig"; echo "$name.pem"; done | sort)"
+actual_assets="$(xargs -n1 basename <<<"$listed" | sort)"
+[[ "$actual_assets" == "$expected_assets" ]] || fail "unexpected asset names: $actual_assets"
+
+# Each missing piece fails the listing, and the failure names it.
+for victim in "go-dist_${version}_linux_amd64.tar.gz.pem" "install.sh.sig" "uninstall.sh.pem" "SHA256SUMS.sig"; do
+  mv "$dist/$victim" "$work/victim"
+  if out="$(bash "$repo/scripts/list-release-assets.sh" "$dist" 2>&1)"; then
+    fail "listing without $victim should fail"
+  fi
+  grep -q "$victim" <<<"$out" || fail "the failure for $victim should name it: $out"
+  mv "$work/victim" "$dist/$victim"
+done
+for script in install.sh uninstall.sh; do
+  mv "$dist/$script" "$work/victim"
+  if out="$(bash "$repo/scripts/list-release-assets.sh" "$dist" 2>&1)"; then
+    fail "listing without $script should fail"
+  fi
+  grep -q "$script" <<<"$out" || fail "the failure for $script should name it: $out"
+  mv "$work/victim" "$dist/$script"
+done
+[[ "$(bash "$repo/scripts/list-release-assets.sh" "$dist" | wc -l | tr -d ' ')" -eq 21 ]] || fail "the set should be complete again"
 
 # Archives are reproducible where GNU tar is used (CI release builds run on Linux).
 if tar --version 2>/dev/null | grep -q 'GNU tar'; then
