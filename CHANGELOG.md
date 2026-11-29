@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.4.0](https://github.com/ayeshLK/go-dist/compare/v0.3.0...v0.4.0) (2026-11-29)
+
+
+### Features
+
+* add --json to list and version ([4bbdee1](https://github.com/ayeshLK/go-dist/commit/4bbdee1387b0d2d9dce1fbebf59101ca6404f641))
+* add go-dist exec ([9e749b8](https://github.com/ayeshLK/go-dist/commit/9e749b8cdfebc48a86a7723dfe0092d1e96a98eb))
+* add go-dist status ([7845572](https://github.com/ayeshLK/go-dist/commit/78455727c311724aa3040ce47a510f62cfcc8546))
+* give failures distinct exit statuses ([832795f](https://github.com/ayeshLK/go-dist/commit/832795f80d5ccbb61e1b32a6551f659ceef44f28))
+* make go-dist agent-ready (exec, status, --json, exit statuses) ([58eeabd](https://github.com/ayeshLK/go-dist/commit/58eeabd81dfc818eff236b0337f85cbfaf4a3ed5))
+
+
+### Bug Fixes
+
+* address review of the agent-ready CLI ([9fe36ef](https://github.com/ayeshLK/go-dist/commit/9fe36ef6f734403db84776b4dd83cd4ffb495ba0))
+* ignore directories in versions/ that are not named like a Go version ([6479c14](https://github.com/ayeshLK/go-dist/commit/6479c142cc9d401b95958cbacc8f36144de00cc4))
+* ignore directories in versions/ that are not named like a Go version ([9a81fed](https://github.com/ayeshLK/go-dist/commit/9a81fed47ae83bdc60439b0dbfe85234a4e5b564))
+
 ## [0.3.0](https://github.com/ayeshLK/go-dist/compare/v0.2.0...v0.3.0) (2026-11-29)
 
 
