@@ -84,8 +84,12 @@ The uninstaller SHALL remove only the installed `go-dist` executable, unless the
 - **THEN** the uninstaller exits with an error and removes nothing, not even the executable
 
 #### Scenario: Purge refuses a link or a non-directory
-- **WHEN** the purge option is used and the `go-dist` configuration path is a symbolic link or is not a directory
+- **WHEN** the purge option is used and the `go-dist` configuration path exists but is a symbolic link or is not a directory
 - **THEN** the uninstaller exits with an error and removes nothing, not even the executable
+
+#### Scenario: Nothing to purge
+- **WHEN** the purge option is used and the `go-dist` configuration directory does not exist
+- **THEN** the uninstaller says there is nothing to purge, still removes the executable if present, and succeeds
 
 #### Scenario: Purge leaves other Go installations alone
 - **WHEN** the purge option is used

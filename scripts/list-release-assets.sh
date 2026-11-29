@@ -14,7 +14,8 @@
 # limitations under the License.
 
 # Prints the exact set of release assets to upload: four archives, SHA256SUMS,
-# and a .sig and .pem for each of those five files. Fails if any is missing.
+# install.sh and uninstall.sh, and a .sig and .pem for each of those seven
+# files (21 assets). Fails if any is missing.
 set -euo pipefail
 
 dist="${1:?usage: list-release-assets.sh <release-dist-directory>}"
@@ -27,8 +28,13 @@ done < <(find "$dist" -maxdepth 1 -type f -name 'go-dist_*.tar.gz' -print | sort
 [[ "${#archives[@]}" -eq 4 ]] || { echo "expected four release archives, found ${#archives[@]}" >&2; exit 1; }
 [[ -f "$dist/SHA256SUMS" ]] || { echo "missing release asset: $dist/SHA256SUMS" >&2; exit 1; }
 
-assets=("${archives[@]}" "$dist/SHA256SUMS")
-for base in "${archives[@]}" "$dist/SHA256SUMS"; do
+for script in install.sh uninstall.sh; do
+  [[ -f "$dist/$script" ]] || { echo "missing release asset: $dist/$script" >&2; exit 1; }
+done
+
+blobs=("${archives[@]}" "$dist/SHA256SUMS" "$dist/install.sh" "$dist/uninstall.sh")
+assets=("${blobs[@]}")
+for base in "${blobs[@]}"; do
   for suffix in .sig .pem; do
     [[ -f "${base}${suffix}" ]] || { echo "missing signed release asset: ${base}${suffix}" >&2; exit 1; }
     assets+=("${base}${suffix}")

@@ -283,7 +283,7 @@ jobs:
       - name: Sign and verify release artifacts
         shell: bash
         run: |
-          for artifact in dist/go-dist_*.tar.gz dist/SHA256SUMS; do
+          for artifact in dist/go-dist_*.tar.gz dist/SHA256SUMS dist/install.sh dist/uninstall.sh; do
             cosign sign-blob --yes \
               --output-signature "${artifact}.sig" \
               --output-certificate "${artifact}.pem" \
@@ -345,18 +345,24 @@ jobs:
           case "$(uname -m)" in x86_64|amd64) actual=amd64 ;; aarch64|arm64) actual=arm64 ;; *) actual=unknown ;; esac
           [[ "$actual" == "$EXPECT_ARCH" ]] || { echo "expected $EXPECT_ARCH runner, got $actual" >&2; exit 1; }
 
+          # The scripts that ship are the reviewed ones, and they are what runs below.
+          for script in install.sh uninstall.sh; do
+            cmp -s "dist/$script" "scripts/$script" || { echo "dist/$script differs from the reviewed scripts/$script" >&2; exit 1; }
+          done
+
           install_dir="$RUNNER_TEMP/go-dist-bin"
           export GODIST_RELEASE_DIR="$GITHUB_WORKSPACE/dist" GODIST_VERSION="$RELEASE_TAG" GODIST_INSTALL_DIR="$install_dir"
-          bash scripts/install.sh
+          bash dist/install.sh
           [[ "$("$install_dir/go-dist" version)" == "go-dist $EXPECTED_VERSION" ]]
 
           # The same assertions as pull request CI, against the binary installed from the signed archive.
           GODIST_BIN="$install_dir/go-dist" bash scripts/smoke.sh
 
-          # Upgrade over the existing executable, then uninstall.
-          bash scripts/install.sh
+          # Upgrade over the existing executable the way the one-liner does, with the
+          # signed script piped into bash, then uninstall the same way.
+          cat dist/install.sh | bash
           [[ "$("$install_dir/go-dist" version)" == "go-dist $EXPECTED_VERSION" ]]
-          bash scripts/uninstall.sh
+          cat dist/uninstall.sh | bash
           test ! -e "$install_dir/go-dist"
 
   verify-signed-artifacts:
@@ -388,7 +394,7 @@ jobs:
         run: |
           bash scripts/list-release-assets.sh dist >/dev/null
           [[ "$(sed -n 's/^# version=//p' dist/SHA256SUMS)" == "$EXPECTED_VERSION" ]]
-          for blob in dist/SHA256SUMS dist/go-dist_*.tar.gz; do
+          for blob in dist/SHA256SUMS dist/go-dist_*.tar.gz dist/install.sh dist/uninstall.sh; do
             cosign verify-blob --signature "$blob.sig" --certificate "$blob.pem" \
               --certificate-identity-regexp "$COSIGN_IDENTITY" --certificate-oidc-issuer "$COSIGN_ISSUER" "$blob"
           done
@@ -548,8 +554,44 @@ jobs:
             done
           fi
 
+          # The scripts users download are served unchanged from the tag-pinned
+          # URLs. This check is deterministic and always runs.
+          for script in install.sh uninstall.sh; do
+            curl -fsSL --proto '=https' --tlsv1.2 \
+              "https://github.com/$GITHUB_REPOSITORY/releases/download/$RELEASE_TAG/$script" -o "fetched-$script"
+            cmp -s "fetched-$script" "published/$script" || {
+              echo "the tag-pinned $script differs from the published asset" >&2
+              exit 1
+            }
+          done
+          # The one-line URLs resolve through "latest". After publishing, GitHub's
+          # redirect and CDN can briefly serve the previous release's script, so this
+          # extra check retries (five tries, fifteen seconds apart) before failing. It
+          # runs only when this release is the one that was just published as the
+          # latest stable release; a verify run may target an older tag, and a
+          # prerelease is never "latest".
+          if [[ "$MODE" == release && "$RELEASE_VERSION" != *-* ]]; then
+            for script in install.sh uninstall.sh; do
+              matched=0
+              for attempt in 1 2 3 4 5; do
+                if curl -fsSL --proto '=https' --tlsv1.2 \
+                  "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/$script" -o "latest-$script" &&
+                  cmp -s "latest-$script" "published/$script"; then
+                  matched=1
+                  break
+                fi
+                echo "attempt $attempt: releases/latest/download/$script does not match the published script yet" >&2
+                [[ "$attempt" -eq 5 ]] || sleep 15
+              done
+              [[ "$matched" == 1 ]] || {
+                echo "releases/latest/download/$script does not serve the published script" >&2
+                exit 1
+              }
+            done
+          fi
+
           [[ "$(sed -n 's/^# version=//p' published/SHA256SUMS)" == "$RELEASE_VERSION" ]]
-          for blob in published/SHA256SUMS published/go-dist_*.tar.gz; do
+          for blob in published/SHA256SUMS published/go-dist_*.tar.gz published/install.sh published/uninstall.sh; do
             cosign verify-blob --signature "$blob.sig" --certificate "$blob.pem" \
               --certificate-identity-regexp "$COSIGN_IDENTITY" --certificate-oidc-issuer "$COSIGN_ISSUER" "$blob"
           done

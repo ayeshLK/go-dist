@@ -4,13 +4,13 @@
 
 ## Verifying go-dist releases
 
-Release archives and `SHA256SUMS` are signed with keyless Cosign by this repository's release workflow. Trust a `go-dist` artifact only when its certificate identity is exactly
+Release archives, `SHA256SUMS`, and the `install.sh` and `uninstall.sh` scripts are signed with keyless Cosign by this repository's release workflow. Trust a `go-dist` artifact only when its certificate identity is exactly
 
 `https://github.com/ayeshLK/go-dist/.github/workflows/release.yml@refs/heads/master`
 
-and its OIDC issuer is `https://token.actions.githubusercontent.com`. `scripts/install.sh` enforces both, checks that the signed manifest names the requested release, and verifies the archive checksum before it replaces the executable. Never weaken these checks. The README shows how to verify a release by hand.
+and its OIDC issuer is `https://token.actions.githubusercontent.com`. The installer enforces both, checks that the signed manifest names the requested release, and verifies the archive checksum before it replaces the executable. Never weaken these checks. The README shows how to verify a release by hand, scripts included.
 
-`scripts/install.sh` is not signed. Fetch it from a release tag rather than a branch, and read it before you run it.
+The one-line commands pipe a script into `bash`, so they trust that script before any signature can be checked on the pipe. They fetch it from the latest stable release (`releases/latest/download/`), never from a branch, so a change to a script reaches users only through the same reviewed, approved, signed release as the binary. The repository copies under `scripts/` are not signed; do not run them from a branch you have not read. Anyone who wants to check first should download the script from a release tag, verify its signature, read it, and run it, as the README shows. Both scripts run all of their logic inside a function that is called on their last line, so a download that is cut short runs nothing, and `uninstall.sh` removes managed Go distributions and configuration only when `GODIST_PURGE=1` is set explicitly.
 
 ## Release process and its limits
 

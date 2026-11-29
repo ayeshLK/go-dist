@@ -4,23 +4,60 @@
 
 ## Install go-dist
 
-Release archives for Linux and macOS on amd64 and arm64 are published on the [releases page](https://github.com/ayeshLK/go-dist/releases). Every archive and the `SHA256SUMS` manifest is signed with keyless [Cosign](https://docs.sigstore.dev/cosign/) by this repository's release workflow.
+Release archives for Linux and macOS on amd64 and arm64 are published on the [releases page](https://github.com/ayeshLK/go-dist/releases). Every archive, the `SHA256SUMS` manifest, and the `install.sh` and `uninstall.sh` scripts are signed with keyless [Cosign](https://docs.sigstore.dev/cosign/) by this repository's release workflow.
 
-The installer verifies the signatures and checksum before it replaces anything, so it needs `cosign` on your `PATH`. The installer is not itself signed, so fetch it from a release tag, read it, and run it:
+### One-line install, update, and uninstall
+
+```sh
+curl -fsSL https://github.com/ayeshLK/go-dist/releases/latest/download/install.sh | bash
+```
+
+This needs `bash`, `curl`, and [`cosign`](https://docs.sigstore.dev/cosign/system_config/installation/) on your `PATH`. The script resolves the latest stable release, selects your platform, and verifies the manifest signature, the signed version, the archive checksum, and the archive signature before it replaces anything. It installs `go-dist` into `~/.local/bin` (override with `GODIST_INSTALL_DIR`); if that directory is not on your `PATH`, add it and open a new terminal:
+
+```sh
+export PATH="$HOME/.local/bin:$PATH"
+```
+
+**Update** by running the same command again. It replaces the executable atomically, never touches your managed Go distributions or configuration, and says what it did: `installed go-dist 0.2.0 at ~/.local/bin/go-dist (previously 0.1.0)`, or `(already at this version)` when nothing changed. To pin a release, pass its tag:
+
+```sh
+curl -fsSL https://github.com/ayeshLK/go-dist/releases/download/v0.1.0/install.sh | GODIST_VERSION=v0.1.0 bash
+```
+
+**Uninstall** with the matching script. It removes the `go-dist` executable only; your managed Go distributions and configuration stay where they are:
+
+```sh
+curl -fsSL https://github.com/ayeshLK/go-dist/releases/latest/download/uninstall.sh | bash
+```
+
+To remove the managed Go distributions and configuration too, opt in explicitly. The script lists what it will remove first, refuses to run if it cannot determine the directory safely, and never touches a Go installation outside the `go-dist` directory. This cannot be undone:
+
+```sh
+curl -fsSL https://github.com/ayeshLK/go-dist/releases/latest/download/uninstall.sh | GODIST_PURGE=1 bash
+```
+
+Afterwards, remove any `PATH` lines you added for `~/.local/bin` or for go-dist's managed `bin` directory.
+
+The scripts are published as signed assets of each release, so a script change reaches you only through a reviewed, approved release; the one-liners fetch them from the latest stable release, not from a branch. A piped script is still code you run before you can read it, and no signature can be checked on a pipe. The route below lets you read and verify it first. If a download fails, `curl -f` makes the command fail instead of running an empty script. The one-liners work once the first release is published; until then, build from source.
+
+### Read and verify before you run
+
+Every release asset, the two scripts included, is signed by this repository's release workflow. To verify by hand, download what you need together with its `.sig` and `.pem` files, then run:
 
 ```sh
 VERSION=v0.1.0   # the release you want
-curl -fsSLO "https://raw.githubusercontent.com/ayeshLK/go-dist/$VERSION/scripts/install.sh"
-GODIST_VERSION="$VERSION" bash install.sh
-```
-
-It installs `go-dist` into `~/.local/bin` (override with `GODIST_INSTALL_DIR`). Run it again with a newer `GODIST_VERSION` to upgrade; without `GODIST_VERSION` it installs the latest stable release. Managed Go distributions and configuration are never touched. Remove the executable only, keeping managed distributions, with `scripts/uninstall.sh`.
-
-To verify a downloaded release by hand, download the archive for your platform, `SHA256SUMS`, and the `.sig` and `.pem` files for both, then run:
-
-```sh
 identity='^https://github\.com/ayeshLK/go-dist/\.github/workflows/release\.yml@refs/heads/master$'
 issuer='https://token.actions.githubusercontent.com'
+base="https://github.com/ayeshLK/go-dist/releases/download/$VERSION"
+
+# The installer script: verify it, read it, then run it.
+for f in install.sh install.sh.sig install.sh.pem; do curl -fsSLO "$base/$f"; done
+cosign verify-blob --signature install.sh.sig --certificate install.sh.pem \
+  --certificate-identity-regexp "$identity" --certificate-oidc-issuer "$issuer" install.sh
+less install.sh
+GODIST_VERSION="$VERSION" bash install.sh
+
+# An archive and the manifest, by hand:
 cosign verify-blob --signature SHA256SUMS.sig --certificate SHA256SUMS.pem \
   --certificate-identity-regexp "$identity" --certificate-oidc-issuer "$issuer" SHA256SUMS
 grep '^# version=' SHA256SUMS     # must match the release you expect

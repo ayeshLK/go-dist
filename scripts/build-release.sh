@@ -13,7 +13,9 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# Builds release archives and SHA256SUMS for the four supported targets.
+# Builds release archives and SHA256SUMS for the four supported targets, and
+# copies install.sh and uninstall.sh unchanged beside them so they are signed and
+# published with the release.
 # Usage: build-release.sh <version> <output-dir>   (output-dir must be empty)
 set -euo pipefail
 
@@ -73,3 +75,10 @@ done
   echo "# version=${version}"
   (cd "$output_dir" && sha256 go-dist_*.tar.gz)
 } > "$output_dir/SHA256SUMS"
+
+# The scripts are release assets of their own; they are signed individually and
+# deliberately not listed in SHA256SUMS, which stays "archives only".
+for script in install.sh uninstall.sh; do
+  cp "$root_dir/scripts/$script" "$output_dir/$script"
+  chmod 0755 "$output_dir/$script"
+done
