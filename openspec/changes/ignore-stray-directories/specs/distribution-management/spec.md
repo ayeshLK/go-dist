@@ -27,7 +27,7 @@ The CLI SHALL list the Go distributions it manages, identify the machine-wide de
 - **WHEN** a user requests the distribution list
 - **THEN** it still appears in the Installed section
 
-#### Scenario: Stray directories are not listed
+#### Scenario: Unrecognized installed names
 - **GIVEN** the managed versions directory contains a directory whose name is not a version go-dist could have installed, such as `weird`, even if it holds a `bin/go`
 - **WHEN** a user requests the distribution list
 - **THEN** it is not listed, and the recognized versions are listed as before

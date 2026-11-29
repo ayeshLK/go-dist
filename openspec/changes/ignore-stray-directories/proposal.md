@@ -6,7 +6,7 @@ Re-auditing issue #64 found that go-dist lists things it will not manage. After 
 
 - A directory under `versions/` whose name is not a version go-dist could have installed is a stray directory: it is not listed, not reported by `go-dist status`, never a candidate for the fallback default, and not removable by `uninstall`, which reports an invalid version and leaves it for the user to delete.
 - One check, shared with version-argument validation, decides what counts as an installed version, applied where the installed versions are read so `list`, `status`, `exec`, and the fallback default agree.
-- Correct the two main-spec scenarios that now contradict the behavior: "Unrecognized installed names" (list) and "Name that is not a Go version" (uninstall).
+- Correct the two main-spec scenarios that now contradict the behavior: "Unrecognized installed names" (list) and "Name that is not a Go version" (uninstall); both keep their names with new behavior.
 
 ## Capabilities
 
