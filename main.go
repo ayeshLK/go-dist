@@ -173,6 +173,8 @@ func runContext(ctx context.Context, args []string, out, errOut io.Writer, pathE
 		return initCommand(args[1:], os.Getenv("SHELL"), out)
 	case "status":
 		return statusCommand(args[1:], out, pathEnv)
+	case "exec":
+		return execCommand(ctx, args[1:], errOut, pathEnv)
 	case "use":
 		if len(args) != 2 {
 			return usageError("usage: go-dist use <version>")

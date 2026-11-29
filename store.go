@@ -81,8 +81,16 @@ func newStoreContext(ctx context.Context, notice io.Writer) (*store, error) {
 		return nil, err
 	}
 	s.ctx, s.notice = ctx, notice
+	if storeTestHook != nil {
+		storeTestHook(s)
+	}
 	return s, nil
 }
+
+// storeTestHook, when set by a test, adjusts the store newStoreContext returns,
+// for example to point it at an in-memory release feed.
+var storeTestHook func(*store)
+
 func newStoreAt(root string) (*store, error) {
 	abs, err := filepath.Abs(root)
 	if err != nil {
