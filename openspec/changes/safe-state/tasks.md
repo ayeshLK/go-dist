@@ -27,4 +27,4 @@
 
 ## 5. Integration verification
 
-- [ ] 5.1 Push the feature branch and open a pull request targeting `master` with a `fix:` or `feat:` title. Verify all CI jobs pass and record the PR URL in the handoff.
+- [x] 5.1 Push the feature branch and open a pull request targeting `master` with a `fix:` or `feat:` title. Verify all CI jobs pass and record the PR URL in the handoff.
