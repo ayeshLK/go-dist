@@ -265,3 +265,14 @@ func TestAHelpFlagAfterTheSeparatorBelongsToTheCommand(t *testing.T) {
 		}
 	}
 }
+
+func TestListAndUninstallPagesSayStraysAreIgnored(t *testing.T) {
+	list, _, _ := runHelp(t, "help", "list")
+	if !strings.Contains(list, "Only directories named like a Go version count as installed") {
+		t.Error("help list does not say that other directories are ignored")
+	}
+	uninstall, _, _ := runHelp(t, "help", "uninstall")
+	if !strings.Contains(uninstall, "not named like a Go version") || !strings.Contains(uninstall, "left for you to delete") {
+		t.Error("help uninstall does not say that a stray directory is left alone")
+	}
+}

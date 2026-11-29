@@ -88,6 +88,8 @@ Notes:
     failure goes to standard error with a pointer to --offline, and the command
     succeeds.
   - Prereleases are never listed as available.
+  - Only directories named like a Go version count as installed; any other
+    directory in versions/ is ignored.
   - --json prints one JSON object instead: schema, default, installed,
     available_status (ok, offline, or unreachable, so a caller knows whether to
     retry), latest, and available (null unless available_status is ok).
@@ -117,7 +119,9 @@ Notes:
   - Removing your last version leaves no default; a go that was on your PATH
     before go-dist is used again.
   - A version that is not installed is a warning, not an error.
-  - Go installations outside the go-dist home are never touched.
+  - Go installations outside the go-dist home are never touched, and neither is
+    a directory in versions/ that is not named like a Go version: it is
+    refused as an invalid version and left for you to delete.
 
 Example:
   go-dist uninstall 1.25.0

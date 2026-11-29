@@ -40,3 +40,12 @@ func parseVersion(s string) (string, error) {
 	}
 	return v, nil
 }
+
+// isVersionName reports whether a directory name has the form of a version go-dist
+// addresses by name: parseVersion accepts it and it is already in cleaned form
+// (so "go1.25.0" and " 1.25.0" do not count). The check is about how a directory
+// is named, not about its contents, which go-dist never verifies.
+func isVersionName(name string) bool {
+	v, err := parseVersion(name)
+	return err == nil && v == name
+}

@@ -72,14 +72,14 @@ func TestInstalledNamesSkipStagingAndIncompleteDirectories(t *testing.T) {
 	}
 }
 
-func TestInstalledNamesUnrecognizedLastAlphabetically(t *testing.T) {
+func TestInstalledNamesIgnoresStrayDirectories(t *testing.T) {
 	s, err := newStoreAt(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
 	stubVersions(t, s, "zeta", "1.25.0", "alpha", "1.26.2", "Beta")
 	got, _ := s.installedNames()
-	want := []string{"1.26.2", "1.25.0", "Beta", "alpha", "zeta"}
+	want := []string{"1.26.2", "1.25.0"} // the others are strays: go-dist cannot address them by name
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %v, want %v", got, want)
 	}

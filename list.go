@@ -22,10 +22,12 @@ import (
 	"strings"
 )
 
-// installedNames returns the managed versions: directories under versions/ that
-// are not dot-prefixed (installs from earlier builds could leave .install-*
-// staging directories there) and that contain bin/go. They are ordered newest first by Go's
-// version ordering; names that are not Go versions come last, alphabetically.
+// installedNames returns the managed versions: directories under versions/ whose
+// name has the form of a version (see isVersionName), that are not dot-prefixed
+// (installs from earlier builds could leave .install-* staging directories
+// there), and that contain bin/go. A directory with any other name is a stray:
+// go-dist cannot address it by name, so it is neither listed nor managed. The
+// versions are ordered newest first by Go's version ordering.
 func (s *store) installedNames() ([]string, error) {
 	entries, err := os.ReadDir(s.versions)
 	if err != nil {
@@ -33,7 +35,7 @@ func (s *store) installedNames() ([]string, error) {
 	}
 	var names []string
 	for _, e := range entries {
-		if !e.IsDir() || strings.HasPrefix(e.Name(), ".") {
+		if !e.IsDir() || strings.HasPrefix(e.Name(), ".") || !isVersionName(e.Name()) {
 			continue
 		}
 		if st, err := os.Stat(filepath.Join(s.versions, e.Name(), "bin", "go")); err != nil || st.IsDir() {
