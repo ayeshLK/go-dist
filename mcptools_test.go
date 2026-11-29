@@ -15,13 +15,17 @@
 package main
 
 import (
+	"bufio"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -355,4 +359,403 @@ func TestInstallToolStopsWhenCancelledMidDownload(t *testing.T) {
 	if entries, _ := os.ReadDir(s.tmpPath()); len(entries) != 0 {
 		t.Fatalf("a cancelled install left scratch behind: %v", entries)
 	}
+}
+
+// --- go_dist_go ---
+
+// mcpStub writes a go script for a version that can report itself, show its
+// environment, exit with a status, read standard input, echo its arguments,
+// flood its output, sleep, start a child, and report where it is.
+func mcpStub(t *testing.T, s *store, version string) {
+	t.Helper()
+	script := `#!/bin/sh
+case "$1" in
+  version) echo "go version go` + version + ` stub/stub" ;;
+  env) echo "PATH=$PATH"; echo "GOROOT=$GOROOT"; echo "GOTOOLCHAIN=$GOTOOLCHAIN"; echo "EXTRA=$EXTRA" ;;
+  exit) exit "$2" ;;
+  stdin) echo "stdin:[$(cat)]" ;;
+  args) shift; for a in "$@"; do echo "arg:$a"; done ;;
+  flood) i=0; while [ $i -lt 200 ]; do echo xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx; i=$((i+1)); done ;;
+  sleep) sleep 30 ;;
+  spawn) sleep 300 & echo $! > "$2"; wait ;;
+  pwd) echo "pwd:$(pwd)" ;;
+  orphan) sleep 300 & echo $! > "$2" ;;
+esac
+`
+	p := filepath.Join(s.versions, version, "bin", "go")
+	writeFile(t, p, script)
+	if err := os.Chmod(p, 0o755); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// goClient is a client of the real tool table over a home with stub toolchains.
+func goClient(t *testing.T, enable ...string) (*mcpClient, *store) {
+	t.Helper()
+	s := statusStore(t)
+	for _, v := range []string{"1.25.0", "1.26.2"} {
+		mcpStub(t, s, v)
+	}
+	return toolsClient(t, joinPath(s.bin, "/usr/bin", "/bin"), enable...), s
+}
+
+func goArgs(version string, args ...string) string {
+	b, _ := json.Marshal(map[string]any{"version": version, "args": args})
+	return string(b)
+}
+
+func TestGoToolRunsTheChosenVersionAndLeavesTheDefaultAlone(t *testing.T) {
+	c, s := goClient(t)
+	res := c.callTool("go_dist_go", goArgs("1.25.0", "version"))
+	data := toolData(t, res)
+	if res["isError"] != false || data["exit_code"] != float64(0) || !strings.Contains(data["stdout"].(string), "go1.25.0") {
+		t.Fatalf("result = %v", data)
+	}
+	if s.active() != "1.26.2" {
+		t.Errorf("the default is now %q", s.active())
+	}
+	if c.srv.versionInUse("1.25.0") {
+		t.Error("the version is still marked in use after the call ended")
+	}
+}
+
+func TestGoToolFailingCommandIsAnErrorResultAndTheServerStaysUp(t *testing.T) {
+	c, _ := goClient(t)
+	res := c.callTool("go_dist_go", goArgs("1.25.0", "exit", "3"))
+	data := toolData(t, res)
+	if res["isError"] != true || data["exit_code"] != float64(3) || data["timed_out"] != false {
+		t.Fatalf("result = %v", data)
+	}
+	if ping := c.call("ping", "9", `{}`); ping["result"] == nil {
+		t.Fatalf("the server did not keep serving: %v", ping)
+	}
+}
+
+func TestGoToolNeedsAnInstalledVersionAndNeverInstalls(t *testing.T) {
+	c, s := goClient(t)
+	res := c.callTool("go_dist_go", goArgs("1.99.0", "version"))
+	if res["isError"] != true || !strings.Contains(toolData(t, res)["error"].(string), "go_dist_install") {
+		t.Fatalf("result = %v", res)
+	}
+	if exists(filepath.Join(s.versions, "1.99.0")) {
+		t.Error("go_dist_go installed a version")
+	}
+}
+
+func TestGoToolEnvironment(t *testing.T) {
+	t.Setenv("EXTRA", "kept")
+	t.Setenv("GOTOOLCHAIN", "auto")
+	t.Setenv("GOROOT", "/elsewhere")
+	c, s := goClient(t)
+	t.Setenv("GOTOOLCHAIN", "auto")
+	data := toolData(t, c.callTool("go_dist_go", goArgs("1.25.0", "env")))
+	lines := strings.Split(strings.TrimSpace(data["stdout"].(string)), "\n")
+	bin := filepath.Join(s.versions, "1.25.0", "bin")
+	if !strings.HasPrefix(lines[0], "PATH="+bin+":") || lines[1] != "GOROOT="+filepath.Join(s.versions, "1.25.0") || lines[2] != "GOTOOLCHAIN=local" || lines[3] != "EXTRA=kept" {
+		t.Errorf("environment:\n%s", data["stdout"])
+	}
+}
+
+func TestGoToolGivesTheCommandNoStandardInputAndLeavesTheProtocolStreamAlone(t *testing.T) {
+	c, _ := goClient(t)
+	// The ping follows the call on the protocol's input: if the command consumed
+	// that input it would never be answered.
+	c.send(fmt.Sprintf(`{"jsonrpc":"2.0","id":"call","method":"tools/call","params":{"name":"go_dist_go","arguments":%s}}`, goArgs("1.25.0", "stdin")))
+	c.send(`{"jsonrpc":"2.0","id":"ping","method":"ping"}`)
+	got := map[string]map[string]any{}
+	for len(got) < 2 {
+		m := c.recv()
+		got[fmt.Sprint(m["id"])] = m
+	}
+	data := toolData(t, asMap(t, got["call"]["result"]))
+	if data["stdout"] != "stdin:[]\n" {
+		t.Errorf("the command read %q from standard input", data["stdout"])
+	}
+	if got["ping"]["result"] == nil {
+		t.Error("the protocol stream was consumed")
+	}
+}
+
+func TestGoToolCapsOutput(t *testing.T) {
+	old := mcpOutputCap
+	mcpOutputCap = 100
+	defer func() { mcpOutputCap = old }()
+	c, _ := goClient(t)
+	data := toolData(t, c.callTool("go_dist_go", goArgs("1.25.0", "flood")))
+	if data["truncated"] != true || len(data["stdout"].(string)) != 100 || data["exit_code"] != float64(0) {
+		t.Errorf("truncated = %v, stdout length = %d, exit = %v", data["truncated"], len(data["stdout"].(string)), data["exit_code"])
+	}
+}
+
+func TestGoToolTimeout(t *testing.T) {
+	c, _ := goClient(t)
+	started := time.Now()
+	res := c.callTool("go_dist_go", `{"version":"1.25.0","args":["sleep"],"timeout_seconds":1}`)
+	data := toolData(t, res)
+	if res["isError"] != true || data["timed_out"] != true {
+		t.Fatalf("result = %v", data)
+	}
+	if time.Since(started) > 8*time.Second {
+		t.Errorf("the timeout took %v", time.Since(started))
+	}
+	for _, bad := range []string{`"timeout_seconds":-1`, `"timeout_seconds":3601`, `"timeout_seconds":"5"`} {
+		if r := c.callTool("go_dist_go", `{"version":"1.25.0",`+bad+`}`); r["isError"] != true {
+			t.Errorf("%s was accepted", bad)
+		}
+	}
+}
+
+func TestGoToolPassesArgumentsToGoAndNeverToAShell(t *testing.T) {
+	c, _ := goClient(t)
+	args := []string{"; echo pwned", "$(echo hacked)", "a b", "`id`", "*"}
+	data := toolData(t, c.callTool("go_dist_go", goArgs("1.25.0", append([]string{"args"}, args...)...)))
+	var want strings.Builder
+	for _, a := range args {
+		want.WriteString("arg:" + a + "\n")
+	}
+	if data["stdout"] != want.String() {
+		t.Errorf("stdout = %q, want %q", data["stdout"], want.String())
+	}
+}
+
+func TestGoToolDirectory(t *testing.T) {
+	c, _ := goClient(t)
+	dir := t.TempDir()
+	b, _ := json.Marshal(map[string]any{"version": "1.25.0", "args": []string{"pwd"}, "dir": dir})
+	data := toolData(t, c.callTool("go_dist_go", string(b)))
+	got := strings.TrimPrefix(strings.TrimSpace(data["stdout"].(string)), "pwd:")
+	realGot, _ := filepath.EvalSymlinks(got)
+	realDir, _ := filepath.EvalSymlinks(dir)
+	if realGot != realDir {
+		t.Errorf("the command ran in %q, want %q", got, dir)
+	}
+	for _, bad := range []string{"relative/dir", "/no/such/directory/at/all", ""} {
+		if bad == "" {
+			continue
+		}
+		b, _ := json.Marshal(map[string]any{"version": "1.25.0", "args": []string{"version"}, "dir": bad})
+		if res := c.callTool("go_dist_go", string(b)); res["isError"] != true {
+			t.Errorf("dir %q was accepted", bad)
+		}
+	}
+}
+
+// waitGone waits for a process to disappear.
+func waitGone(t *testing.T, pid int, what string) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		if err := syscall.Kill(pid, 0); err != nil {
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	syscall.Kill(pid, syscall.SIGKILL)
+	t.Fatalf("%s: process %d is still running", what, pid)
+}
+
+// startSpawner starts a command that has a child (a long sleep) and returns the
+// child's pid once it exists.
+func startSpawner(t *testing.T, c *mcpClient, id string) int {
+	t.Helper()
+	pidFile := filepath.Join(t.TempDir(), "child.pid")
+	c.send(fmt.Sprintf(`{"jsonrpc":"2.0","id":%s,"method":"tools/call","params":{"name":"go_dist_go","arguments":%s}}`, id, goArgs("1.25.0", "spawn", pidFile)))
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if b, err := os.ReadFile(pidFile); err == nil && len(strings.TrimSpace(string(b))) > 0 {
+			var pid int
+			fmt.Sscan(strings.TrimSpace(string(b)), &pid)
+			return pid
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatal("the command never started its child")
+	return 0
+}
+
+func TestGoToolCancellationStopsTheCommandAndItsChild(t *testing.T) {
+	c, _ := goClient(t)
+	pid := startSpawner(t, c, "31")
+	c.send(`{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":31}}`)
+	waitGone(t, pid, "after the client cancelled")
+	c.noMessage(300 * time.Millisecond)
+	if ping := c.call("ping", "32", `{}`); ping["result"] == nil {
+		t.Fatalf("the server did not keep serving: %v", ping)
+	}
+}
+
+func TestEndOfInputAndASignalStopTheCommandAndItsChild(t *testing.T) {
+	for name, end := range map[string]func(*mcpClient){
+		"input closed":    func(c *mcpClient) { c.in.Close() },
+		"signal (cancel)": func(c *mcpClient) { c.cancel() },
+	} {
+		c, _ := goClient(t)
+		pid := startSpawner(t, c, "41")
+		end(c)
+		waitGone(t, pid, name)
+		select {
+		case <-c.done:
+		case <-time.After(10 * time.Second):
+			t.Fatalf("%s: the server did not exit", name)
+		}
+	}
+}
+
+func TestGoToolIsMarkedAsArbitraryCodeExecution(t *testing.T) {
+	c, _ := goClient(t)
+	list := asMap(t, c.call("tools/list", "7", `{}`)["result"])
+	var tool map[string]any
+	for _, e := range list["tools"].([]any) {
+		if m := asMap(t, e); m["name"] == "go_dist_go" {
+			tool = m
+		}
+	}
+	hints := asMap(t, tool["annotations"])
+	if hints["readOnlyHint"] != false || hints["destructiveHint"] != true || hints["openWorldHint"] != true {
+		t.Errorf("annotations %v", hints)
+	}
+	desc := tool["description"].(string)
+	for _, want := range []string{"arbitrary code execution", "go run", "environment", "Auto-approval is not recommended", "timeout_seconds", "go_dist_install first"} {
+		if !strings.Contains(desc, want) {
+			t.Errorf("the description lacks %q", want)
+		}
+	}
+}
+
+func TestTheDefaultToolSet(t *testing.T) {
+	c, _ := goClient(t)
+	list := asMap(t, c.call("tools/list", "7", `{}`)["result"])
+	got := map[string]map[string]any{}
+	var order []string
+	for _, e := range list["tools"].([]any) {
+		m := asMap(t, e)
+		got[m["name"].(string)] = asMap(t, m["annotations"])
+		order = append(order, m["name"].(string))
+	}
+	if strings.Join(order, ",") != "go_dist_status,go_dist_list,go_dist_install,go_dist_go" {
+		t.Fatalf("default tools = %v", order)
+	}
+	for name, readOnly := range map[string]bool{"go_dist_status": true, "go_dist_list": true, "go_dist_install": false, "go_dist_go": false} {
+		if got[name]["readOnlyHint"] != readOnly {
+			t.Errorf("%s readOnlyHint = %v, want %v", name, got[name]["readOnlyHint"], readOnly)
+		}
+	}
+}
+
+func TestNothingTheCommandStartedOutlivesIt(t *testing.T) {
+	c, _ := goClient(t)
+	pidFile := filepath.Join(t.TempDir(), "orphan.pid")
+	res := c.callTool("go_dist_go", goArgs("1.25.0", "orphan", pidFile)) // the command exits at once, leaving a child
+	if res["isError"] != false {
+		t.Fatalf("%v", res)
+	}
+	b, err := os.ReadFile(pidFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var pid int
+	fmt.Sscan(strings.TrimSpace(string(b)), &pid)
+	waitGone(t, pid, "a child the finished command left behind")
+}
+
+// --- through the real binary: the protocol's standard input, and a killed server ---
+
+// mcpProcess runs `go-dist mcp` as a child with a pipe on each side.
+type mcpProcess struct {
+	t     *testing.T
+	cmd   *exec.Cmd
+	in    io.WriteCloser
+	lines chan string
+}
+
+func startMCPProcess(t *testing.T, home string, env ...string) *mcpProcess {
+	t.Helper()
+	cmd := exec.Command(goDistBinary(t), "mcp")
+	cmd.Env = append([]string{"PATH=/usr/bin:/bin", "HOME=" + t.TempDir(), "GODIST_HOME=" + home}, env...)
+	in, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	p := &mcpProcess{t: t, cmd: cmd, in: in, lines: make(chan string, 64)}
+	go func() {
+		sc := bufio.NewScanner(out)
+		sc.Buffer(make([]byte, 1<<20), 1<<24)
+		for sc.Scan() {
+			p.lines <- sc.Text()
+		}
+		close(p.lines)
+	}()
+	t.Cleanup(func() { in.Close(); cmd.Process.Kill(); cmd.Wait() })
+	return p
+}
+
+func (p *mcpProcess) send(line string) { p.t.Helper(); fmt.Fprintln(p.in, line) }
+
+func (p *mcpProcess) recv() map[string]any {
+	p.t.Helper()
+	select {
+	case l, ok := <-p.lines:
+		if !ok {
+			p.t.Fatal("the server closed its output")
+		}
+		var m map[string]any
+		if err := json.Unmarshal([]byte(l), &m); err != nil || m["jsonrpc"] != "2.0" {
+			p.t.Fatalf("standard output holds something that is not a JSON-RPC message: %q", l)
+		}
+		return m
+	case <-time.After(10 * time.Second):
+		p.t.Fatal("no message from the server within 10 seconds")
+	}
+	return nil
+}
+
+func TestTheCommandNeverReadsTheProtocolsStandardInputThroughTheRealBinary(t *testing.T) {
+	s := statusStore(t)
+	mcpStub(t, s, "1.25.0")
+	p := startMCPProcess(t, s.root)
+	p.send(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}`)
+	p.recv()
+	p.send(fmt.Sprintf(`{"jsonrpc":"2.0","id":"call","method":"tools/call","params":{"name":"go_dist_go","arguments":%s}}`, goArgs("1.25.0", "stdin")))
+	p.send(`{"jsonrpc":"2.0","id":"ping","method":"ping"}`)
+	got := map[string]map[string]any{}
+	for len(got) < 2 {
+		m := p.recv()
+		got[fmt.Sprint(m["id"])] = m
+	}
+	if data := toolData(t, asMap(t, got["call"]["result"])); data["stdout"] != "stdin:[]\n" {
+		t.Errorf("the command read %q", data["stdout"])
+	}
+}
+
+func TestAKilledServerTakesItsCommandsWithItOnLinux(t *testing.T) {
+	if !parentDeathSupported {
+		t.Skip("this system has no equivalent of Pdeathsig: a server killed with SIGKILL can leave its commands running (documented)")
+	}
+	s := statusStore(t)
+	mcpStub(t, s, "1.25.0")
+	p := startMCPProcess(t, s.root)
+	p.send(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}`)
+	p.recv()
+	pidFile := filepath.Join(t.TempDir(), "child.pid")
+	p.send(fmt.Sprintf(`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"go_dist_go","arguments":%s}}`, goArgs("1.25.0", "spawn", pidFile)))
+	var pid int
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) && pid == 0 {
+		if b, err := os.ReadFile(pidFile); err == nil {
+			fmt.Sscan(strings.TrimSpace(string(b)), &pid)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if pid == 0 {
+		t.Fatal("the command never started its child")
+	}
+	p.cmd.Process.Kill() // SIGKILL: no chance to clean up
+	waitGone(t, pid, "after the server was killed")
 }

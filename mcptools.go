@@ -15,11 +15,18 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
+	"sync"
+	"syscall"
+	"time"
 )
 
 // objectSchema builds the JSON Schema of a tool's arguments: an object with the
@@ -40,6 +47,7 @@ func mcpAllTools(pathEnv string) []*mcpTool {
 		toolStatus(pathEnv),
 		toolList(),
 		toolInstall(),
+		toolGo(pathEnv),
 	}
 }
 
@@ -191,4 +199,203 @@ func nullable(s string) any {
 		return nil
 	}
 	return s
+}
+
+const (
+	mcpDefaultTimeout = 600 * time.Second
+	mcpMaxTimeout     = 3600 * time.Second
+	mcpKillGrace      = 5 * time.Second
+)
+
+// mcpOutputCap is how much of each of a command's output streams is kept. It is
+// a variable so a test can use a small one.
+var mcpOutputCap = 1 << 20
+
+// cappedBuffer keeps the first max bytes written and discards the rest, always
+// reporting the whole write as accepted so a chatty command never blocks.
+type cappedBuffer struct {
+	buf       bytes.Buffer
+	max       int
+	truncated bool
+}
+
+func (b *cappedBuffer) Write(p []byte) (int, error) {
+	room := b.max - b.buf.Len()
+	switch {
+	case room <= 0:
+		b.truncated = true
+	case len(p) > room:
+		b.buf.Write(p[:room])
+		b.truncated = true
+	default:
+		b.buf.Write(p)
+	}
+	return len(p), nil
+}
+
+func toolGo(pathEnv string) *mcpTool {
+	return &mcpTool{
+		name: "go_dist_go",
+		description: "Run the `go` command of an installed Go version, directly (no shell) with the arguments you give, and return its exit status and captured output. The default Go version is not changed. " +
+			"WARNING: this is arbitrary code execution as the user. `go run`, `go test`, `go generate`, `go build -toolexec`, `go vet -vettool`, and `go env -w` start arbitrary programs or change the user's Go environment, the command inherits the server's whole environment (tokens and credentials included), and `dir` may be any absolute path. Auto-approval is not recommended. " +
+			"It never installs a version: call go_dist_install first. Output is capped at 1 MiB per stream; set `timeout_seconds` to a value that fits your client's request timeout (default 600, maximum 3600). A non-zero exit status is returned as an error result with the output.",
+		schema: objectSchema([]string{"version"}, map[string]any{
+			"version":         map[string]any{"type": "string", "description": "An installed Go version such as 1.26.2."},
+			"args":            map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Arguments to `go`, for example [\"test\", \"./...\"]."},
+			"dir":             map[string]any{"type": "string", "description": "Absolute working directory. Default: the server's."},
+			"timeout_seconds": map[string]any{"type": "integer", "minimum": 1, "maximum": 3600, "description": "Stop the command after this long."},
+		}),
+		destructive: true, openWorld: true, defaultOn: true,
+		handler: func(ctx context.Context, c *mcpCall) toolOutput {
+			var a struct {
+				Version        string   `json:"version"`
+				Args           []string `json:"args"`
+				Dir            string   `json:"dir"`
+				TimeoutSeconds int      `json:"timeout_seconds"`
+			}
+			if err := c.decodeArgs(&a); err != nil {
+				return toolFailure("invalid arguments: %v", err)
+			}
+			if a.Version == "" {
+				return toolFailure("invalid arguments: version is required")
+			}
+			v, err := parseVersion(a.Version)
+			if err != nil {
+				return toolFailure("%v", err)
+			}
+			timeout := mcpDefaultTimeout
+			if a.TimeoutSeconds != 0 {
+				if a.TimeoutSeconds < 1 || time.Duration(a.TimeoutSeconds)*time.Second > mcpMaxTimeout {
+					return toolFailure("invalid arguments: timeout_seconds must be between 1 and %d", int(mcpMaxTimeout/time.Second))
+				}
+				timeout = time.Duration(a.TimeoutSeconds) * time.Second
+			}
+			dir, err := requireDir(a.Dir)
+			if err != nil {
+				return toolFailure("invalid arguments: %v", err)
+			}
+			ro, err := readOnlyStore()
+			if err != nil {
+				return toolFailure("%v", err)
+			}
+			if !ro.isInstalled(v) {
+				return toolFailure("Go %s is not installed; call go_dist_install first", v)
+			}
+			defer c.server.markInUse(v)()
+			goroot := filepath.Join(ro.versions, v)
+			return runGo(ctx, c, filepath.Join(goroot, "bin", "go"), a.Args, dir,
+				execEnvironment(os.Environ(), versionPath(goroot, pathEnv), goroot), timeout)
+		},
+	}
+}
+
+// runGo runs the go binary with the arguments, captured and bounded, in its own
+// process group so that a cancellation, a timeout, or the end of the server stops
+// go and everything it started.
+func runGo(ctx context.Context, c *mcpCall, goBin string, args []string, dir string, env []string, timeout time.Duration) toolOutput {
+	runCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	stdout, stderr := &cappedBuffer{max: mcpOutputCap}, &cappedBuffer{max: mcpOutputCap}
+	cmd := exec.CommandContext(runCtx, goBin, args...)
+	cmd.Dir, cmd.Env = dir, env
+	cmd.Stdin = nil // /dev/null: never the protocol's standard input
+	// The command writes to pipes that this function reads itself, so that Wait
+	// returns when the command exits even if a child it started still holds them.
+	outR, outW, err := os.Pipe()
+	if err != nil {
+		return toolFailure("could not create a pipe: %v", err)
+	}
+	errR, errW, err := os.Pipe()
+	if err != nil {
+		outR.Close()
+		outW.Close()
+		return toolFailure("could not create a pipe: %v", err)
+	}
+	cmd.Stdout, cmd.Stderr = outW, errW
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	setParentDeath(cmd.SysProcAttr)
+	var killMu sync.Mutex
+	var killTimer *time.Timer
+	cmd.Cancel = func() error {
+		pid := cmd.Process.Pid
+		_ = syscall.Kill(-pid, syscall.SIGTERM)
+		killMu.Lock()
+		killTimer = time.AfterFunc(mcpKillGrace, func() { _ = syscall.Kill(-pid, syscall.SIGKILL) })
+		killMu.Unlock()
+		return nil
+	}
+
+	if parentDeathSupported {
+		// Pdeathsig is tied to the thread that started the command, and the Go
+		// runtime may retire a thread, so stay on this one until the command ends.
+		runtime.LockOSThread()
+		defer runtime.UnlockOSThread()
+	}
+	started := time.Now()
+	if err := cmd.Start(); err != nil {
+		for _, f := range []*os.File{outR, outW, errR, errW} {
+			f.Close()
+		}
+		return toolFailure("could not start %s: %v", goBin, err)
+	}
+	outW.Close() // the command holds the write ends now
+	errW.Close()
+	var readers sync.WaitGroup
+	readers.Add(2)
+	go func() { defer readers.Done(); io.Copy(stdout, outR) }()
+	go func() { defer readers.Done(); io.Copy(stderr, errR) }()
+	if c.progress != nil {
+		stopBeat := make(chan struct{})
+		defer close(stopBeat)
+		go func() {
+			tick := time.NewTicker(10 * time.Second)
+			defer tick.Stop()
+			for {
+				select {
+				case <-tick.C:
+					c.progress(time.Since(started).Seconds(), fmt.Sprintf("running for %d seconds", int(time.Since(started).Seconds())))
+				case <-stopBeat:
+					return
+				}
+			}
+		}()
+	}
+	waitErr := cmd.Wait()
+	killMu.Lock()
+	if killTimer != nil {
+		killTimer.Stop()
+	}
+	killMu.Unlock()
+	_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) // nothing the command started may outlive it
+	drained := make(chan struct{})
+	go func() { readers.Wait(); close(drained) }()
+	select {
+	case <-drained:
+	case <-time.After(2 * time.Second): // something outside the group still holds the pipes
+		outR.Close()
+		errR.Close()
+		<-drained
+	}
+	outR.Close()
+	errR.Close()
+
+	timedOut := errors.Is(runCtx.Err(), context.DeadlineExceeded) && ctx.Err() == nil
+	exitCode := -1
+	var signal any
+	if ps := cmd.ProcessState; ps != nil {
+		exitCode = ps.ExitCode()
+		if ws, ok := ps.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
+			signal = ws.Signal().String()
+		}
+	}
+	failed := waitErr != nil || timedOut || exitCode != 0
+	return toolOutput{
+		Data: map[string]any{
+			"exit_code": exitCode, "signal": signal,
+			"stdout": stdout.buf.String(), "stderr": stderr.buf.String(),
+			"truncated": stdout.truncated || stderr.truncated, "timed_out": timedOut,
+			"duration_ms": time.Since(started).Milliseconds(),
+		},
+		IsError: failed,
+	}
 }

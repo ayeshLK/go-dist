@@ -153,8 +153,9 @@ type mcpServer struct {
 	out   io.Writer
 
 	mu          sync.Mutex
-	initialized bool   // a handshake-era session was opened
-	legacyVer   string // the version negotiated by initialize
+	initialized bool           // a handshake-era session was opened
+	legacyVer   string         // the version negotiated by initialize
+	inUse       map[string]int // versions with a go_dist_go call running, by count
 	calls       map[string]context.CancelFunc
 	cancelled   map[string]bool
 	sem         chan struct{}
@@ -164,7 +165,7 @@ type mcpServer struct {
 func newMCPServer(tools []*mcpTool, out, log io.Writer) *mcpServer {
 	return &mcpServer{
 		tools: tools, out: out, log: log,
-		calls: map[string]context.CancelFunc{}, cancelled: map[string]bool{},
+		inUse: map[string]int{}, calls: map[string]context.CancelFunc{}, cancelled: map[string]bool{},
 		sem: make(chan struct{}, mcpMaxCalls),
 	}
 }
@@ -583,4 +584,27 @@ func mcpToolNames(tools []*mcpTool) string {
 		names[i] = t.name
 	}
 	return strings.Join(names, ",")
+}
+
+// markInUse records that a call is running a version and returns the function that
+// ends it, so go_dist_uninstall can refuse to remove a toolchain this server is
+// running.
+func (s *mcpServer) markInUse(version string) (done func()) {
+	s.mu.Lock()
+	s.inUse[version]++
+	s.mu.Unlock()
+	return func() {
+		s.mu.Lock()
+		if s.inUse[version]--; s.inUse[version] <= 0 {
+			delete(s.inUse, version)
+		}
+		s.mu.Unlock()
+	}
+}
+
+// versionInUse reports whether a call is running the version.
+func (s *mcpServer) versionInUse(version string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.inUse[version] > 0
 }

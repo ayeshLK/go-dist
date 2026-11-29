@@ -84,10 +84,7 @@ func execCommand(ctx context.Context, args []string, errOut io.Writer, pathEnv s
 	}
 
 	goroot := filepath.Join(ro.versions, v)
-	path := filepath.Join(goroot, "bin")
-	if pathEnv != "" { // an empty element would put the current directory on the command's PATH
-		path += string(os.PathListSeparator) + pathEnv
-	}
+	path := versionPath(goroot, pathEnv)
 	env := execEnvironment(os.Environ(), path, goroot)
 
 	// Look the command up on the PATH it will run with, so "go" is the chosen
@@ -126,4 +123,15 @@ func execEnvironment(environ []string, path, goroot string) []string {
 		}
 	}
 	return append(out, "PATH="+path, "GOROOT="+goroot, "GOTOOLCHAIN=local")
+}
+
+// versionPath is the PATH a command runs with under a version: its bin first, then
+// the caller's PATH. An empty caller PATH adds nothing, because an empty element
+// would put the current directory on the command's PATH.
+func versionPath(goroot, pathEnv string) string {
+	path := filepath.Join(goroot, "bin")
+	if pathEnv != "" {
+		path += string(os.PathListSeparator) + pathEnv
+	}
+	return path
 }
