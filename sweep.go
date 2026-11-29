@@ -52,14 +52,46 @@ func ownerPid(name string) (int, bool) {
 	return pid, true
 }
 
+// leftoverLinkPid parses the name of a temporary link that replaceSymlink
+// creates beside the link it is about to replace: <base>.tmp-<pid>. In the
+// config root the only base is "active"; in bin/ it is "go" or a versioned
+// command, "go" followed by a digit (so unrelated names that merely start with
+// "go" never match). The pid must be all digits.
+func leftoverLinkPid(name string, inBin bool) (int, bool) {
+	i := strings.LastIndex(name, ".tmp-")
+	if i < 0 {
+		return 0, false
+	}
+	base, digits := name[:i], name[i+len(".tmp-"):]
+	if digits == "" || strings.Trim(digits, "0123456789") != "" {
+		return 0, false
+	}
+	switch {
+	case !inBin && base == "active":
+	case inBin && base == "go":
+	case inBin && len(base) > 2 && strings.HasPrefix(base, "go") && base[2] >= '0' && base[2] <= '9':
+	default:
+		return 0, false
+	}
+	pid, err := strconv.Atoi(digits)
+	if err != nil || pid <= 0 {
+		return 0, false
+	}
+	return pid, true
+}
+
 // sweep removes scratch that nothing is using. It is best effort, takes no
-// lock, and ignores every error, so it can never make a command fail. Two
+// lock, and ignores every error, so it can never make a command fail. Three
 // rules, applied to different entries so a live command's files are never
 // removed:
 //
 //   - An entry under tmp/ is removed only when its owning process is gone.
 //     Age is never used, so a clock that jumps forward cannot make a running
 //     command's files look old.
+//   - A temporary link left by a switch that was killed between writing it and
+//     renaming it into place (active.tmp-<pid>, go.tmp-<pid>,
+//     go<version>.tmp-<pid>) is removed when its owning process is gone. Only
+//     symlinks with exactly those names are touched.
 //   - Leftovers from earlier builds carry no pid (<root>/download-*,
 //     versions/.install-*, versions/.uninstall-*) and are removed when more than
 //     a day old.
@@ -79,6 +111,22 @@ func (s *store) sweep() {
 			}
 		}
 	}
+	links := func(dir string, inBin bool) {
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			return
+		}
+		for _, e := range entries {
+			if e.Type()&os.ModeSymlink == 0 {
+				continue
+			}
+			if pid, ok := leftoverLinkPid(e.Name(), inBin); ok && !alive(pid) {
+				_ = os.Remove(filepath.Join(dir, e.Name()))
+			}
+		}
+	}
+	links(s.root, false)
+	links(s.bin, true)
 	legacy := func(dir string, match func(string) bool) {
 		entries, err := os.ReadDir(dir)
 		if err != nil {

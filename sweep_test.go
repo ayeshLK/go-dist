@@ -165,3 +165,138 @@ func TestCommandsSweepFirst(t *testing.T) {
 		})
 	}
 }
+
+func TestLeftoverLinkNames(t *testing.T) {
+	cases := []struct {
+		name  string
+		inBin bool
+		pid   int
+		ok    bool
+	}{
+		{"active.tmp-123", false, 123, true},
+		{"go.tmp-123", true, 123, true},
+		{"go1.26.2.tmp-45", true, 45, true},
+		{"go1.27rc1.tmp-7", true, 7, true},
+		{"active.tmp-123", true, 0, false}, // active is only a root link
+		{"go.tmp-123", false, 0, false},    // go is only a bin link
+		{"gofmt.tmp-123", true, 0, false},  // not go<digit>
+		{"go.tmp-abc", true, 0, false},
+		{"go.tmp-", true, 0, false},
+		{"go.tmp--5", true, 0, false},
+		{"go.tmp-+5", true, 0, false},
+		{"go.tmp-0", true, 0, false},
+		{"go", true, 0, false},
+		{"active", false, 0, false},
+		{"other.tmp-123", false, 0, false},
+	}
+	for _, c := range cases {
+		pid, ok := leftoverLinkPid(c.name, c.inBin)
+		if pid != c.pid || ok != c.ok {
+			t.Errorf("leftoverLinkPid(%q, bin=%v) = %d, %v; want %d, %v", c.name, c.inBin, pid, ok, c.pid, c.ok)
+		}
+	}
+}
+
+func symlink(t *testing.T, target, link string) {
+	t.Helper()
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSweepRemovesDeadOwnersLinkLeftovers(t *testing.T) {
+	s := fakeReleaseStore(t)
+	dead := deadPid(t)
+	d := fmt.Sprintf(".tmp-%d", dead)
+	links := []string{
+		filepath.Join(s.root, "active"+d),
+		filepath.Join(s.bin, "go"+d),
+		filepath.Join(s.bin, "go1.26.2"+d),
+	}
+	for _, l := range links {
+		symlink(t, "versions/nowhere", l) // dangling, as an interrupted switch leaves it
+	}
+	s.sweep()
+	for _, l := range links {
+		if _, err := os.Lstat(l); err == nil {
+			t.Errorf("dead owner's link %s was not removed", l)
+		}
+	}
+}
+
+func TestSweepKeepsLiveOwnersAndUnrelatedEntries(t *testing.T) {
+	s := fakeReleaseStore(t)
+	dead := deadPid(t)
+	live := fmt.Sprintf(".tmp-%d", os.Getpid())
+	deadSuffix := fmt.Sprintf(".tmp-%d", dead)
+	keep := []string{
+		filepath.Join(s.root, "active"+live),           // live owner
+		filepath.Join(s.bin, "go"+live),                // live owner
+		filepath.Join(s.bin, "go1.26.2"+live),          // live owner
+		filepath.Join(s.bin, "gofmt"+deadSuffix),       // not go<digit>
+		filepath.Join(s.bin, "active"+deadSuffix),      // active is a root-only link
+		filepath.Join(s.root, "go"+deadSuffix),         // go is a bin-only link
+		filepath.Join(s.bin, "go.tmp-notapid"),         // suffix is not a pid
+		filepath.Join(s.bin, "tool"+deadSuffix),        // other name
+		filepath.Join(s.versions, "active"+deadSuffix), // wrong directory
+	}
+	for _, k := range keep {
+		symlink(t, "x", k)
+	}
+	// A regular file and a directory with a matching name are never removed.
+	regular := filepath.Join(s.bin, "go"+deadSuffix)
+	writeFile(t, regular, "user data")
+	dir := filepath.Join(s.root, "active"+deadSuffix)
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	keep = append(keep, regular, dir)
+	s.sweep()
+	for _, k := range keep {
+		if _, err := os.Lstat(k); err != nil {
+			t.Errorf("%s was removed", k)
+		}
+	}
+}
+
+func TestSweepTreatsLinkOwnerPermissionDeniedAsAlive(t *testing.T) {
+	s := fakeReleaseStore(t)
+	l := filepath.Join(s.bin, "go.tmp-424242")
+	symlink(t, "x", l)
+	s.pidAlive = func(int) bool { return true }
+	s.sweep()
+	if _, err := os.Lstat(l); err != nil {
+		t.Fatal("link removed although its owner counts as alive")
+	}
+}
+
+func TestSweepToleratesAVanishedLink(t *testing.T) {
+	s := fakeReleaseStore(t)
+	l := filepath.Join(s.bin, fmt.Sprintf("go.tmp-%d", deadPid(t)))
+	symlink(t, "x", l)
+	s.pidAlive = func(int) bool { _ = os.Remove(l); return false }
+	s.sweep()
+}
+
+func TestCommandsSweepLinkLeftoversFirst(t *testing.T) {
+	dead := deadPid(t)
+	for _, name := range []string{"install", "provision", "uninstall"} {
+		t.Run(name, func(t *testing.T) {
+			s := fakeReleaseStore(t, "1.88.7")
+			mustInstall(t, s, "1.88.7")
+			l := filepath.Join(s.bin, fmt.Sprintf("go.tmp-%d", dead))
+			symlink(t, "x", l)
+			switch name {
+			case "install":
+				_, _ = s.install("1.88.7")
+			case "provision":
+				_, _ = s.provision("1.88.7")
+			default:
+				_, _ = s.uninstall("1.88.7")
+			}
+			if _, err := os.Lstat(l); err == nil {
+				t.Fatalf("%s did not remove the leftover link", name)
+			}
+		})
+	}
+}
