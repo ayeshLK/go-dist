@@ -5,9 +5,9 @@
 ## What Changes
 
 - Add `go-dist mcp`: an MCP server over standard input and output (stdio only, no network listener), implemented in the go-dist binary with no new dependency.
-- Tools, on by default: `go_dist_status` and `go_dist_list` (read-only, returning the same data as `status --json` and `list --json`), `go_dist_install` (adds a version without changing the default), and `go_dist_go` (runs only the chosen version's `go` binary with the given arguments, captured, bounded, cancellable, with progress for long runs).
+- Tools, on by default: `go_dist_status` and `go_dist_list` (read-only, returning the same data as `status --json` and `list --json`), `go_dist_install` (adds a version without changing the default), and `go_dist_go` (runs the chosen version's `go` binary directly, without a shell, with the given arguments, captured, bounded, cancellable, with progress for long runs; it is arbitrary code execution as the user, and is described as such).
 - Tools off by default and enabled with `--enable use,uninstall`: `go_dist_use` and `go_dist_uninstall`, because they change shared state.
-- Standard output carries only protocol messages; everything else goes to standard error. The child process of `go_dist_go` never receives the protocol's standard input.
+- Standard output carries only protocol messages; everything else goes to standard error. The child process of `go_dist_go` never receives the protocol's standard input, and when the server ends for any reason it stops every command it started.
 - Document it: a help page for `mcp`, the top-level command list, and an MCP section in `AGENTS.md` and the README with a client configuration example.
 
 ## Capabilities
