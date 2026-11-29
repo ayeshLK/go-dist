@@ -75,7 +75,6 @@ case "$1" in
   exit) exit "$2" ;;
   selfkill) kill -TERM $$ ;;
   stdout) echo "from the command" ;;
-  dumpenv) /usr/bin/env ;;
 esac
 `
 	p := filepath.Join(s.versions, version, "bin", "go")
@@ -351,8 +350,9 @@ func TestExecInstallFailuresAreStatus125(t *testing.T) {
 func TestExecSetsEachVariableExactlyOnce(t *testing.T) {
 	// Duplicate entries in an environment are resolved differently by different
 	// programs, so the caller's PATH, GOROOT, and GOTOOLCHAIN must be replaced.
+	// env itself is the command: a shell would hide a duplicate.
 	s := execStore(t)
-	r := runDist(t, s.root, []string{"GOTOOLCHAIN=auto", "GOROOT=/elsewhere"}, t.TempDir(), "exec", "1.25.0", "--", "go", "dumpenv")
+	r := runDist(t, s.root, []string{"GOTOOLCHAIN=auto", "GOROOT=/elsewhere"}, t.TempDir(), "exec", "1.25.0", "--", "/usr/bin/env")
 	for _, name := range []string{"PATH", "GOROOT", "GOTOOLCHAIN"} {
 		n := 0
 		for _, line := range strings.Split(r.stdout, "\n") {
