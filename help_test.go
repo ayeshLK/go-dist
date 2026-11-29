@@ -54,12 +54,12 @@ func TestTopLevelHelpListsEveryCommandAndTheEnvironment(t *testing.T) {
 func TestTheCommandListMatchesTheDispatcher(t *testing.T) {
 	// Every command the CLI dispatches has a help topic, and every topic is a
 	// command the CLI accepts (help is answered before dispatch).
-	for _, name := range []string{"install", "list", "uninstall", "use", "version", "init", "help"} {
+	for _, name := range []string{"install", "list", "uninstall", "use", "version", "init", "status", "exec", "help"} {
 		if findHelpTopic(name) == nil {
 			t.Errorf("command %q has no help topic", name)
 		}
 	}
-	if len(helpTopics) != 7 {
+	if len(helpTopics) != 9 {
 		t.Errorf("%d help topics; a new command needs a dispatcher case and a test here", len(helpTopics))
 	}
 }
@@ -205,6 +205,63 @@ func TestVersionPagesExplainVersionSyntax(t *testing.T) {
 			if !strings.Contains(out, want) {
 				t.Errorf("help %s does not mention %q", name, want)
 			}
+		}
+	}
+}
+
+func TestTopLevelHelpListsTheExitStatuses(t *testing.T) {
+	out, _, err := runHelp(t, "--help")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"Exit statuses", "0 success", "1 any other failure", "2 usage or invalid argument", "3 version not installed",
+		"4 the network is unreachable", "5 status found a problem", "6 no such release for this platform", "130, 143",
+		`"go-dist help exec"`,
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("top-level help lacks %q:\n%s", want, out)
+		}
+	}
+}
+
+func TestTheExecAndStatusPagesStateTheirContracts(t *testing.T) {
+	exec, _, _ := runHelp(t, "help", "exec")
+	for _, want := range []string{"125", "126", "127", "GOTOOLCHAIN=local", "requires go >=", "--no-install", "sandboxed or offline",
+		"uninstall a version while a command runs", "Standard output holds only the command's own output"} {
+		if !strings.Contains(exec, want) {
+			t.Errorf("help exec lacks %q", want)
+		}
+	}
+	status, _, _ := runHelp(t, "help", "status")
+	for _, want := range []string{"read-only", "creates no go-dist home", "5 means at least one", "--for exec", "shell_ok", "project_ok"} {
+		if !strings.Contains(status, want) {
+			t.Errorf("help status lacks %q", want)
+		}
+	}
+	for _, name := range []string{"list", "version", "status"} {
+		page, _, _ := runHelp(t, "help", name)
+		if !strings.Contains(page, "--json") {
+			t.Errorf("help %s does not mention --json", name)
+		}
+	}
+}
+
+func TestAHelpFlagAfterTheSeparatorBelongsToTheCommand(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("GODIST_HOME", "")
+	page, _, _ := runHelp(t, "help", "exec")
+	for _, args := range [][]string{{"exec", "--help"}, {"exec", "-h"}, {"exec", "1.25.0", "--help"}, {"exec", "--no-install", "1.25.0", "-h", "--", "go"}} {
+		if out, _, err := runHelp(t, args...); err != nil || out != page {
+			t.Errorf("run(%v): err = %v, printed the exec page = %v", args, err, out == page)
+		}
+	}
+	// After "--" the flags are the command's: this must reach exec (and fail there
+	// because the version is not installed), not print help.
+	for _, args := range [][]string{{"exec", "--no-install", "1.25.0", "--", "go", "--help"}, {"exec", "--no-install", "1.25.0", "--", "go", "-h"}} {
+		out, _, err := runHelp(t, args...)
+		if out != "" || err == nil || exitStatus(err) != statusExecFailure {
+			t.Errorf("run(%v): stdout %q, err %v; want exec's own failure (125), not help", args, out, err)
 		}
 	}
 }

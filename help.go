@@ -74,10 +74,10 @@ Example:
 	},
 	{
 		name:    "list",
-		usage:   "list [--offline]",
+		usage:   "list [--offline] [--json]",
 		summary: "List installed and available Go versions",
 		page: `Usage:
-  go-dist list [--offline]
+  go-dist list [--offline] [--json]
 
 Prints the installed versions, marking the default with "*" and the newest
 stable release with "(latest)", then the stable releases you can install.
@@ -88,6 +88,10 @@ Notes:
     failure goes to standard error with a pointer to --offline, and the command
     succeeds.
   - Prereleases are never listed as available.
+  - --json prints one JSON object instead: schema, default, installed,
+    available_status (ok, offline, or unreachable, so a caller knows whether to
+    retry), latest, and available (null unless available_status is ok).
+    Warnings stay on standard error.
 
 Example:
   go-dist list
@@ -148,16 +152,17 @@ Example:
 	},
 	{
 		name:    "version",
-		usage:   "version",
+		usage:   "version [--json]",
 		summary: "Print the go-dist version",
 		page: `Usage:
-  go-dist version
+  go-dist version [--json]
 
-Prints the version of go-dist itself, for example "go-dist 0.2.0". It takes no
-arguments and needs no go-dist home.
+Prints the version of go-dist itself, for example "go-dist 0.2.0". It needs no
+go-dist home. With --json it prints one object with schema and version.
 
 Example:
   go-dist version
+  go-dist version --json
 `,
 	},
 	{
@@ -184,6 +189,66 @@ Notes:
 
 Example:
   eval "$(go-dist init zsh)"
+`,
+	},
+	{
+		name:    "status",
+		usage:   "status [--json] [--for exec]",
+		summary: "Report what go is managed, run, and required",
+		page: `Usage:
+  go-dist status [--json] [--for exec]
+
+A read-only report. It shows the go-dist home, the installed versions and the
+default; which go a command run from this environment would use and whether it
+is the managed one; and, inside a Go module or workspace, what the project
+requires and whether that is installed. Each problem comes with the command
+that fixes it.
+
+Notes:
+  - It changes nothing: it creates no go-dist home and removes no leftovers.
+  - Exit status 0 means no problem was found and 5 means at least one was; the
+    whole report is printed either way.
+  - --for exec does not count the shell: exec sets its own PATH, so another go
+    first on PATH is reported but is not a problem for it.
+  - Without a default, another go on PATH is not a problem either.
+  - --json prints one object: schema, ok, shell_ok, project_ok, version, home,
+    default, installed, shell (go, managed, fix) and project (file, requires,
+    satisfied, fix, note; null outside a project).
+
+Example:
+  go-dist status
+  go-dist status --for exec --json
+`,
+	},
+	{
+		name:    "exec",
+		usage:   "exec [--no-install] <version> -- <command>",
+		summary: "Run one command under a chosen Go version",
+		page: `Usage:
+  go-dist exec [--no-install] <version> -- <command> [arguments...]
+
+Runs one command with the chosen Go and changes nothing else: not the default
+and not your shell. It puts that version's bin directory first on PATH, sets
+GOROOT to it, and sets GOTOOLCHAIN=local, then replaces go-dist with the
+command, so the command owns the terminal, its signals, and its exit status.
+
+Notes:
+  - Every failure that originates in go-dist (bad arguments, an invalid or
+    missing version, a failed download) exits 125 with the cause on standard
+    error. Any other status is the command's own; 126 means it could not be
+    run and 127 that it was not found, as in a shell.
+  - A version that is not installed is installed first, checked like
+    "go-dist install" and without changing the default. --no-install refuses
+    instead; use it for sandboxed or offline runs.
+  - GOTOOLCHAIN=local keeps the version you named, so in a project whose go
+    line needs a newer Go, go fails with its own "requires go >= ..." error.
+  - Standard output holds only the command's own output; go-dist's messages go
+    to standard error.
+  - Do not uninstall a version while a command runs under it.
+
+Example:
+  go-dist exec 1.25.0 -- go test ./...
+  go-dist exec --no-install 1.26.2 -- make test
 `,
 	},
 	{
@@ -232,6 +297,12 @@ Environment:
   GODIST_HOME   The go-dist home: where installed versions and the default are
                 kept. An absolute path; the default is ~/.go-dist.
 
+Exit statuses (go-dist exec: see "go-dist help exec"):
+  0 success                          4 the network is unreachable (retry)
+  1 any other failure                5 status found a problem
+  2 usage or invalid argument        6 no such release for this platform
+  3 version not installed            130, 143 interrupted (SIGINT, SIGTERM)
+
 Run "go-dist help <command>" for the details of a command. To make "go-dist use"
 work in your terminal, see "go-dist help init".
 `)
@@ -267,7 +338,16 @@ func helpRequest(args []string, out io.Writer) (handled bool, err error) {
 		return true, usageError("usage: go-dist help [command]")
 	}
 	if t := findHelpTopic(args[0]); t != nil {
-		for _, a := range args[1:] {
+		rest := args[1:]
+		if t.name == "exec" { // after "--" the arguments belong to the command
+			for i, a := range rest {
+				if a == "--" {
+					rest = rest[:i]
+					break
+				}
+			}
+		}
+		for _, a := range rest {
 			if a == "--help" || a == "-h" {
 				printHelpTopic(out, t)
 				return true, nil
@@ -278,16 +358,18 @@ func helpRequest(args []string, out io.Writer) (handled bool, err error) {
 }
 
 // commandLine formats one entry of the command list, wrapping the summary at 80
-// columns under a hanging indent.
+// columns under a hanging indent. A usage too long for the first column gets a
+// line of its own.
 func commandLine(t helpTopic) string {
 	const indent, col, width = "  ", 28, 80
 	pad := strings.Repeat(" ", col)
-	line := fmt.Sprintf("%s%-*s", indent, col-len(indent), t.usage)
-	if len(t.usage) > col-len(indent)-1 {
-		line = indent + t.usage + "\n" + pad
-	}
 	var b strings.Builder
-	cur := line
+	head := indent + t.usage
+	cur := fmt.Sprintf("%-*s", col, head)
+	if len(head) > col-1 {
+		b.WriteString(head + "\n")
+		cur = pad
+	}
 	empty := true
 	for _, w := range strings.Fields(t.summary) {
 		if !empty && len(cur)+1+len(w) > width {
