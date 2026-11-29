@@ -17,6 +17,11 @@ Defines the read-only report that tells a person or an agent whether `go` will d
 - **WHEN** a user runs `go-dist status`
 - **THEN** the report says no versions are installed and no go-dist home is created
 
+#### Scenario: Nothing is cleaned up
+- **GIVEN** a go-dist home with a leftover of a dead command in `tmp/`
+- **WHEN** a user runs `go-dist status`
+- **THEN** the home is exactly as it was, including that leftover
+
 ### Requirement: Report which go this shell would run
 `go-dist status` SHALL report the full path of the `go` that a command run from the current environment would use, and whether it is the one go-dist manages. When it is not, it SHALL say which `go` wins or that none is found, and give the command that fixes it for the user's shell.
 
@@ -53,7 +58,7 @@ Inside a Go module or workspace, `go-dist status` SHALL report which file decide
 - **THEN** the report says there is no project and lists no project problem
 
 ### Requirement: The exit status says whether a problem was found
-`go-dist status` SHALL exit 0 when it found no problem, 5 when it found at least one (still printing the full report), and a failure status only when it could not produce a report.
+`go-dist status` SHALL exit 0 when it found no problem, 5 when it found at least one (still printing the full report), and a failure status only when it could not produce a report. It SHALL report separately whether the shell is fine and whether the project is fine, and with `--for exec` SHALL still report the shell section but not count it as a problem, because `go-dist exec` does not depend on the shell's `PATH`.
 
 #### Scenario: Healthy
 - **WHEN** the shell runs the managed `go` and the project requirement is met
@@ -62,3 +67,13 @@ Inside a Go module or workspace, `go-dist status` SHALL report which file decide
 #### Scenario: A problem
 - **WHEN** another `go` wins or the project requirement is not met
 - **THEN** the full report is printed and the exit status is 5
+
+#### Scenario: A shell that does not matter for exec
+- **GIVEN** another `go` wins on `PATH` and the project requirement is met
+- **WHEN** a user runs `go-dist status --for exec`
+- **THEN** the report still names that `go`, marks the shell as not fine, and the exit status is 0
+
+#### Scenario: A project problem still counts for exec
+- **GIVEN** the project requirement is not met
+- **WHEN** a user runs `go-dist status --for exec`
+- **THEN** the exit status is 5

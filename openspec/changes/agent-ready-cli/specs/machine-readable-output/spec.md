@@ -14,19 +14,32 @@ Defines how scripts and agents read go-dist's results: a JSON form of the report
 #### Scenario: List
 - **GIVEN** Go 1.25.0 is installed and is the default
 - **WHEN** a user runs `go-dist list --offline --json`
-- **THEN** standard output is one JSON object with `schema`, `default`, and `installed` fields that name 1.25.0
+- **THEN** standard output is one JSON object with `schema`, `default`, and `installed` fields that name 1.25.0, and `available_status` is `offline`
 
 #### Scenario: Warnings stay out of standard output
 - **GIVEN** the release list cannot be fetched
 - **WHEN** a user runs `go-dist list --json`
-- **THEN** standard output is still one valid JSON object that says the available releases are unknown, the failure is on standard error, and the command succeeds
+- **THEN** standard output is still one valid JSON object whose `available` is null and whose `available_status` is `unreachable`, the failure is on standard error, and the command succeeds
+
+#### Scenario: Releases listed
+- **GIVEN** the release list can be fetched
+- **WHEN** a user runs `go-dist list --json`
+- **THEN** `available_status` is `ok` and `available` lists the installable stable releases
 
 #### Scenario: Status
 - **WHEN** a user runs `go-dist status --json`
-- **THEN** standard output is one JSON object with `schema`, `ok`, the managed state, the shell's `go`, and the project, including a `fix` for each problem
+- **THEN** standard output is one JSON object with `schema`, `ok`, `shell_ok`, `project_ok`, the managed state, the shell's `go`, and the project, including a `fix` for each problem
+
+#### Scenario: A result is not an error
+- **WHEN** `go-dist status --json` exits with status 5
+- **THEN** the full report is still on standard output, because a found problem is a result, not an error
 
 ### Requirement: Distinct exit statuses
-go-dist commands SHALL exit with these statuses: 0 on success, 1 for a failure not covered below, 2 for a usage error or an invalid argument, 3 when a requested version is not installed, 4 when a needed network resource is unavailable, 5 when `go-dist status` found a problem, and 130 or 143 when interrupted by SIGINT or SIGTERM. `go-dist exec` additionally uses 125, 126, and 127 as its own requirement states, and otherwise the command's status.
+go-dist commands other than `exec` SHALL exit with a status that says what kind of outcome occurred, from a fixed table. `go-dist exec` follows its own rule: go-dist's failures exit 125 and the command's outcome is passed through.
+
+#### Scenario: The table
+- **WHEN** a command other than `exec` finishes
+- **THEN** its status is 0 for success; 1 for a failure not listed here, including a checksum mismatch; 2 for a usage error or an invalid argument; 3 when a requested version is not installed; 4 when a network resource is unreachable, which may succeed on retry; 5 when `go-dist status` found a problem; 6 when the requested release does not exist or has no archive for this platform, which will not succeed on retry; and 130 or 143 when interrupted by SIGINT or SIGTERM
 
 #### Scenario: Usage error
 - **WHEN** a user runs `go-dist use` with no version or `go-dist install --bogus`
@@ -44,6 +57,20 @@ go-dist commands SHALL exit with these statuses: 0 on success, 1 for a failure n
 - **GIVEN** the release list or a download cannot be reached
 - **WHEN** a user runs `go-dist install latest`
 - **THEN** the exit status is 4
+
+#### Scenario: No such release
+- **GIVEN** the release list loads and has no Go 1.99.0 for this platform
+- **WHEN** a user runs `go-dist install 1.99.0`
+- **THEN** the exit status is 6, not 4
+
+#### Scenario: Checksum mismatch
+- **GIVEN** a downloaded archive does not match its published checksum
+- **WHEN** a user runs `go-dist install 1.25.0`
+- **THEN** the install fails with exit status 1 and nothing is installed
+
+#### Scenario: Exec uses its own rule
+- **WHEN** `go-dist exec` fails inside go-dist, for any of the causes above, or the command it runs exits with 2, 3, 4, 5, or 6
+- **THEN** go-dist's failures exit 125 and the command's status is passed through unchanged
 
 #### Scenario: Unchanged statuses
 - **WHEN** a command succeeds, or is interrupted by SIGINT or SIGTERM

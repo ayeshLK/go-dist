@@ -4,10 +4,10 @@ An agent that builds and tests Go code is a different user from a person in a te
 
 ## What Changes
 
-- Add `go-dist exec <version> -- <command> [args…]`: run one command with the chosen Go's `bin` first on `PATH`, its `GOROOT`, and `GOTOOLCHAIN=local` (so the project's own toolchain line cannot swap it), installing the version first when it is missing (`--no-install` refuses instead). It changes no default and passes the command's exit status through. Its own failures use exit status 125.
-- Add `go-dist status`: a read-only report of the managed default and installed versions, which `go` this shell would run and whether it is the managed one, and what the current project requires and whether that is satisfied, with a concrete fix for each problem.
+- Add `go-dist exec <version> -- <command> [args…]`: run one command with the chosen Go's `bin` first on `PATH`, its `GOROOT`, and `GOTOOLCHAIN=local` (so the project's own toolchain line cannot swap it), installing the version first when it is missing (`--no-install` refuses instead). It changes no default and passes the command's exit status through. Every failure that originates in go-dist uses exit status 125, so it can never be confused with the command's own status.
+- Add `go-dist status`: a read-only report of the managed default and installed versions, which `go` this shell would run and whether it is the managed one, and what the current project requires and whether that is satisfied, with a concrete fix for each problem. `--for exec` stops the shell's `PATH` from counting as a problem, because `exec` does not need it.
 - Add `--json` to `list`, `version`, and `status`: one JSON object on standard output with a `schema` number; errors stay plain text on standard error.
-- Document and use distinct exit statuses: 1 failure, 2 usage or invalid argument, 3 not installed, 4 the network or release list unavailable, 5 `status` found a problem; 130 and 143 for signals as today.
+- Document and use distinct exit statuses for commands other than `exec`: 1 failure (including a checksum mismatch), 2 usage or invalid argument, 3 not installed, 4 the network unreachable (retryable), 5 `status` found a problem, 6 the release does not exist for this platform (permanent); 130 and 143 for signals as today.
 - Teach agents how to use it: an `AGENTS.md`, a README section, help pages for the new commands, and a drift test that keeps them honest.
 - Out of scope: an MCP server (a later change that wraps these commands), and `use` for agents (the guidance is to prefer `exec`).
 
