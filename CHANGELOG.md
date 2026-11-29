@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.3.0](https://github.com/ayeshLK/go-dist/compare/v0.2.0...v0.3.0) (2026-11-29)
+
+
+### Features
+
+* add per-command help and handle --help before commands run ([56a70b2](https://github.com/ayeshLK/go-dist/commit/56a70b2c855787b0d4850a3fe1f3643f4efe1f53))
+* per-command help and a short README ([1452f3b](https://github.com/ayeshLK/go-dist/commit/1452f3b8161bb2fbf7007f6e868a6fd4b8f489d4))
+
+
+### Bug Fixes
+
+* keep a live command's scratch when its pid cannot be seen ([d1f2304](https://github.com/ayeshLK/go-dist/commit/d1f23040a186739e82802adb558b209b2385822b))
+* keep a live command's scratch when its pid cannot be seen ([eecb9ce](https://github.com/ayeshLK/go-dist/commit/eecb9ce43e206342069e9988d75cab39eb813bde))
+* validate versions in one place and check arguments before creating state ([53d010c](https://github.com/ayeshLK/go-dist/commit/53d010cf777e6f2958743c1c9a6911423919cdec))
+* validate versions in one place and check arguments before creating state ([c9e36bc](https://github.com/ayeshLK/go-dist/commit/c9e36bc15691fc32761b9df4022ece999652464d))
+
 ## [0.2.0](https://github.com/ayeshLK/go-dist/compare/v0.1.0...v0.2.0) (2026-11-29)
 
 
