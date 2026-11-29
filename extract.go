@@ -81,6 +81,18 @@ func checkNoLinkBeneath(dest, p string, self bool) error {
 	return nil
 }
 
+// resolvesInside reports whether path, resolved physically through any links
+// already on disk, lies inside root (itself already resolved). A path that does
+// not exist yet cannot be resolved and is reported as inside: verifyLinks
+// resolves every link once everything is written, which is what catches it.
+func resolvesInside(root, path string) bool {
+	resolved, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return true
+	}
+	return resolved == root || strings.HasPrefix(resolved, root+string(filepath.Separator))
+}
+
 // verifyLinks requires every symlink under goDir to resolve, physically and
 // through any chain of other links, to a path inside goDir itself, the
 // directory that gets installed. A lexical check of the target string is not
@@ -188,6 +200,15 @@ func extractTarGz(ctx context.Context, file, dest string) error {
 			}
 			if e = os.MkdirAll(filepath.Dir(p), 0755); e != nil {
 				return e
+			}
+			// Resolve, through the links already on disk, both where the link
+			// will live and (when it already exists) what it points at.
+			goReal, e := filepath.EvalSymlinks(goDir)
+			if e != nil {
+				return e
+			}
+			if !resolvesInside(goReal, filepath.Dir(p)) || !resolvesInside(goReal, filepath.Join(filepath.Dir(p), h.Linkname)) {
+				return errUnsafe("symbolic link %q points outside the go directory", h.Name)
 			}
 			if e = os.Symlink(h.Linkname, p); e != nil {
 				return e

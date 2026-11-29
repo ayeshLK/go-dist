@@ -580,3 +580,51 @@ func TestALinkWhoseTextLeavesGoIsRefusedEvenIfItResolvesInside(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+func TestResolvesInside(t *testing.T) {
+	base := t.TempDir()
+	mk := func(p string) {
+		if err := os.MkdirAll(filepath.Join(base, p), 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mk("go/bin")
+	mk("other")
+	mk("gopher")
+	writeFile(t, filepath.Join(base, "go", "bin", "go"), "x")
+	writeFile(t, filepath.Join(base, "other", "x"), "x")
+	symlink(t, "../other", filepath.Join(base, "go", "out"))        // to a sibling
+	symlink(t, "../gopher", filepath.Join(base, "go", "lookalike")) // to a sibling sharing the prefix
+	symlink(t, "bin", filepath.Join(base, "go", "in"))              // inside
+	real, err := filepath.EvalSymlinks(filepath.Join(base, "go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		name string
+		path string
+		want bool
+	}{
+		{"the root itself", "go", true},
+		{"a file inside", "go/bin/go", true},
+		{"through an inside link", "go/in/go", true},
+		{"through a link to a sibling", "go/out/x", false},
+		{"to a sibling directory", "go/out", false},
+		{"a lookalike sibling", "go/lookalike", false},
+		{"a path that does not exist yet", "go/missing/x", true},
+	}
+	for _, c := range cases {
+		if got := resolvesInside(real, filepath.Join(base, c.path)); got != c.want {
+			t.Errorf("%s: resolvesInside(%q) = %v, want %v", c.name, c.path, got, c.want)
+		}
+	}
+}
+
+func TestALinkThatClimbsThroughAnotherLinkIsRejected(t *testing.T) {
+	// go/s -> . and go/t -> s/../x: the text stays inside go/, but physically
+	// go/t points above it (and nothing is there), so the archive is refused.
+	_, err := extractContained(t, writeArchive(t, dirEntry("go", 0755), link("go/s", "."), link("go/t", "s/../x")))
+	if err == nil {
+		t.Fatal("the archive was accepted")
+	}
+}
