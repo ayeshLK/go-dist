@@ -15,6 +15,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"regexp"
 	"strings"
@@ -100,5 +101,72 @@ func TestReadmeEnvironmentVariablesAreDocumented(t *testing.T) {
 	// The variable the CLI itself reads must be in its help.
 	if !names["GODIST_HOME"] || !strings.Contains(help.String(), "GODIST_HOME") {
 		t.Error("GODIST_HOME must be named by the README and documented by go-dist help")
+	}
+}
+
+// agentCommands returns the go-dist commands in the fenced blocks under the
+// "## For agents" heading.
+func agentCommands(t *testing.T, readme string) []string {
+	t.Helper()
+	_, rest, ok := strings.Cut(readme, "\n## For agents\n")
+	if !ok {
+		t.Fatal("README has no For agents section")
+	}
+	section, _, _ := strings.Cut(rest, "\n## ")
+	var cmds []string
+	inBlock := false
+	for _, line := range strings.Split(section, "\n") {
+		if strings.HasPrefix(line, "```") {
+			inBlock = !inBlock
+			continue
+		}
+		if fields := strings.Fields(line); inBlock && len(fields) >= 2 && fields[0] == "go-dist" {
+			cmds = append(cmds, fields[1])
+		}
+	}
+	return cmds
+}
+
+func TestReadmeAgentCommandsHaveHelpPages(t *testing.T) {
+	cmds := agentCommands(t, readmeText(t))
+	if len(cmds) < 2 {
+		t.Fatalf("the For agents section shows %d commands: %v", len(cmds), cmds)
+	}
+	for _, c := range cmds {
+		if findHelpTopic(c) == nil {
+			t.Errorf("the README For agents section uses %q, which is not a command with a help page", c)
+		}
+	}
+}
+
+func TestAgentsDocumentsTheExitStatusesTheHelpDocuments(t *testing.T) {
+	b, err := os.ReadFile("AGENTS.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	agents := string(b)
+	var help strings.Builder
+	printHelp(&help)
+	for _, code := range []int{statusFailure, statusUsage, statusNotInstalled, statusUnavailable, statusProblem, statusNoRelease} {
+		row := fmt.Sprintf("| %d |", code)
+		if !strings.Contains(agents, row) {
+			t.Errorf("AGENTS.md does not document exit status %d", code)
+		}
+		if !strings.Contains(help.String(), fmt.Sprintf("%d ", code)) {
+			t.Errorf("the top-level help does not document exit status %d", code)
+		}
+	}
+	for _, code := range []int{statusExecFailure, statusNotExecutable, statusNotFound} {
+		if !strings.Contains(agents, fmt.Sprint(code)) {
+			t.Errorf("AGENTS.md does not document exec status %d", code)
+		}
+	}
+	for _, want := range []string{`"schema": 1`, "--for exec", "go-dist exec", "uninstall"} {
+		if !strings.Contains(agents, want) {
+			t.Errorf("AGENTS.md lacks %q", want)
+		}
+	}
+	if !strings.Contains(agents, fmt.Sprintf(`"schema": %d`, jsonSchema)) {
+		t.Errorf("AGENTS.md names a different JSON schema number than the code (%d)", jsonSchema)
 	}
 }

@@ -6,7 +6,7 @@
 
 [![Latest release](https://img.shields.io/github/v/release/ayeshLK/go-dist)](https://github.com/ayeshLK/go-dist/releases/latest) [![CI](https://github.com/ayeshLK/go-dist/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/ayeshLK/go-dist/actions/workflows/ci.yml) [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
-[Install](#install) · [Quick start](#quick-start) · [Per-project versions](#per-project-versions) · [Troubleshooting](#troubleshooting) · [Uninstall](#uninstall) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)
+[Install](#install) · [Quick start](#quick-start) · [Per-project versions](#per-project-versions) · [For agents](#for-agents) · [Troubleshooting](#troubleshooting) · [Uninstall](#uninstall) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)
 
 </div>
 
@@ -88,6 +88,17 @@ The machine-wide default is unchanged (Go 1.25.0); Go selects Go 1.26.2 for this
 ```
 
 Those lines are minimums, not pins, and Go never downgrades. To run exactly one toolchain whatever a project says, set `GOTOOLCHAIN=go1.26.2`; `GOTOOLCHAIN=local` stops switching altogether. `go-dist help install` explains how it reads a project.
+
+## For agents
+
+An agent or script that builds and tests Go code should not change the default. Run a command under a version instead, and read the state as JSON:
+
+```sh
+go-dist exec 1.25.0 -- go test ./...
+go-dist status --for exec --json
+```
+
+`go-dist` exits with distinct statuses and prints JSON with a schema number. [AGENTS.md](AGENTS.md) has the details.
 
 ## Troubleshooting
 
