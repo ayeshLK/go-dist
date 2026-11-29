@@ -33,6 +33,12 @@ func deadPid(t *testing.T) int {
 	return cmd.Process.Pid
 }
 
+// afterQuietPeriod moves the store's clock past scratchQuietPeriod, so scratch
+// created now counts as quiet without the test waiting or ageing every file.
+func afterQuietPeriod(s *store) {
+	s.now = func() time.Time { return time.Now().Add(scratchQuietPeriod + time.Minute) }
+}
+
 func mkScratch(t *testing.T, path string, age time.Duration) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Join(path, "inner"), 0755); err != nil {
@@ -57,6 +63,7 @@ func TestSweepRemovesEntriesOfDeadOwnersOnly(t *testing.T) {
 	for _, p := range []string{deadDir, deadRemoved, liveDir, odd} {
 		mkScratch(t, p, 0)
 	}
+	afterQuietPeriod(s)
 	s.sweep()
 	if exists(deadDir) || exists(deadRemoved) {
 		t.Error("an entry of a dead owner was not swept")
@@ -151,6 +158,7 @@ func TestCommandsSweepFirst(t *testing.T) {
 			mustInstall(t, s, "1.88.7")
 			p := filepath.Join(s.tmpPath(), fmt.Sprintf("extract-%d-1", dead))
 			mkScratch(t, p, 0)
+			afterQuietPeriod(s)
 			switch name {
 			case "install":
 				_, _ = s.install("1.88.7")
@@ -216,6 +224,7 @@ func TestSweepRemovesDeadOwnersLinkLeftovers(t *testing.T) {
 	for _, l := range links {
 		symlink(t, "versions/nowhere", l) // dangling, as an interrupted switch leaves it
 	}
+	afterQuietPeriod(s)
 	s.sweep()
 	for _, l := range links {
 		if _, err := os.Lstat(l); err == nil {
@@ -286,6 +295,7 @@ func TestCommandsSweepLinkLeftoversFirst(t *testing.T) {
 			mustInstall(t, s, "1.88.7")
 			l := filepath.Join(s.bin, fmt.Sprintf("go.tmp-%d", dead))
 			symlink(t, "x", l)
+			afterQuietPeriod(s)
 			switch name {
 			case "install":
 				_, _ = s.install("1.88.7")
@@ -298,5 +308,131 @@ func TestCommandsSweepLinkLeftoversFirst(t *testing.T) {
 				t.Fatalf("%s did not remove the leftover link", name)
 			}
 		})
+	}
+}
+
+// setTreeTimes sets the modification time of path and everything under it.
+func setTreeTimes(t *testing.T, path string, when time.Time) {
+	t.Helper()
+	var paths []string
+	_ = filepath.WalkDir(path, func(p string, _ os.DirEntry, _ error) error { paths = append(paths, p); return nil })
+	for i := len(paths) - 1; i >= 0; i-- { // children first, so a directory keeps its time
+		if err := os.Chtimes(paths[i], when, when); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestSweepKeepsADeadLookingOwnersRecentlyWrittenFiles(t *testing.T) {
+	// A process in another PID namespace cannot be seen, so its pid looks dead.
+	s := fakeReleaseStore(t)
+	if err := s.ensureTmp(); err != nil {
+		t.Fatal(err)
+	}
+	s.pidAlive = func(int) bool { return false }
+	p := filepath.Join(s.tmpPath(), "extract-424242-1")
+	deep := filepath.Join(p, "go", "pkg", "tool")
+	if err := os.MkdirAll(deep, 0755); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(deep, "compile"), "x")
+	setTreeTimes(t, p, time.Now().Add(-time.Hour))
+	// The directories are old; only a file deep inside was written just now.
+	if err := os.Chtimes(filepath.Join(deep, "compile"), time.Now(), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	s.sweep()
+	if !exists(p) {
+		t.Fatal("an entry still being written was swept")
+	}
+	// Once that file goes quiet too, the entry is removed.
+	setTreeTimes(t, p, time.Now().Add(-time.Hour))
+	s.sweep()
+	if exists(p) {
+		t.Fatal("an entry quiet for an hour was not swept")
+	}
+}
+
+func TestSweepNeedsBothADeadOwnerAndAQuietEntry(t *testing.T) {
+	s := fakeReleaseStore(t)
+	if err := s.ensureTmp(); err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		name  string
+		alive bool
+		age   time.Duration
+		swept bool
+	}{
+		{"dead and quiet", false, scratchQuietPeriod + time.Minute, true},
+		{"dead but recent", false, scratchQuietPeriod - time.Minute, false},
+		{"alive and quiet", true, 72 * time.Hour, false},
+		{"alive and recent", true, 0, false},
+	}
+	for i, c := range cases {
+		p := filepath.Join(s.tmpPath(), fmt.Sprintf("extract-%d-%d", 424200+i, i))
+		mkScratch(t, p, 0)
+		setTreeTimes(t, p, time.Now().Add(-c.age))
+		alive := c.alive
+		s.pidAlive = func(int) bool { return alive }
+		s.sweep()
+		if exists(p) == c.swept {
+			t.Errorf("%s: exists = %v, want swept = %v", c.name, exists(p), c.swept)
+		}
+		_ = os.RemoveAll(p)
+	}
+}
+
+func TestSweepKeepsARecentLinkOfADeadLookingOwner(t *testing.T) {
+	s := fakeReleaseStore(t)
+	l := filepath.Join(s.bin, "go.tmp-424242")
+	symlink(t, "x", l)
+	s.pidAlive = func(int) bool { return false }
+	s.sweep() // the link was created just now
+	if _, err := os.Lstat(l); err != nil {
+		t.Fatal("a recent link of a dead-looking owner was removed")
+	}
+	afterQuietPeriod(s)
+	s.sweep()
+	if _, err := os.Lstat(l); err == nil {
+		t.Fatal("a link older than the quiet period was kept")
+	}
+}
+
+func TestSweepIsFooledByAForeignClockThatLags(t *testing.T) {
+	// The documented limit of the quiet period: it compares the writer's file
+	// times with this machine's clock. A writer whose clock is more than the
+	// quiet period behind (a virtual machine that has just resumed) looks idle
+	// although it is writing, and its entry is swept. This test pins that limit.
+	s := fakeReleaseStore(t)
+	if err := s.ensureTmp(); err != nil {
+		t.Fatal(err)
+	}
+	s.pidAlive = func(int) bool { return false }
+	p := filepath.Join(s.tmpPath(), "extract-424242-1")
+	mkScratch(t, p, 0)
+	laggingNow := time.Now().Add(-(scratchQuietPeriod + 5*time.Minute))
+	setTreeTimes(t, p, laggingNow) // stamped by the lagging clock, "just now" for the writer
+	s.sweep()
+	if exists(p) {
+		t.Fatal("the documented clock-skew limit no longer holds; update the design and README")
+	}
+}
+
+func TestSweepKeepsALiveOwnersLinksEvenWhenOld(t *testing.T) {
+	s := fakeReleaseStore(t)
+	l := filepath.Join(s.bin, fmt.Sprintf("go.tmp-%d", os.Getpid()))
+	symlink(t, "x", l)
+	afterQuietPeriod(s)
+	s.sweep()
+	if _, err := os.Lstat(l); err != nil {
+		t.Fatal("an old link of a live owner was removed")
+	}
+}
+
+func TestTheQuietPeriodIsTenMinutes(t *testing.T) {
+	// The spec, the README, and go-dist help all say ten minutes.
+	if scratchQuietPeriod != 10*time.Minute {
+		t.Fatalf("scratchQuietPeriod = %v; the documented value is ten minutes", scratchQuietPeriod)
 	}
 }

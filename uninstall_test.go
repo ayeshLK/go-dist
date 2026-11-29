@@ -237,6 +237,7 @@ func TestUninstallReportsTheLeftoverWhenDeletingFails(t *testing.T) {
 	// Once the failure is gone and the owner is dead, the next sweep removes it.
 	unlockLeftovers(s)
 	s.pidAlive = func(int) bool { return false }
+	afterQuietPeriod(s)
 	s.sweep()
 	if left, _ := filepath.Glob(filepath.Join(s.tmpPath(), "removed-*")); len(left) != 0 {
 		t.Fatalf("leftover not swept: %v", left)

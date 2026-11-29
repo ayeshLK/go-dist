@@ -25,6 +25,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 )
 
 // entry is one archive member for building hostile or odd archives.
@@ -638,5 +639,28 @@ func TestAnEntryWithTheOldRegularFileTypeflagExtracts(t *testing.T) {
 	}
 	if b, err := os.ReadFile(filepath.Join(dest, "go", "old")); err != nil || string(b) != "x" {
 		t.Fatalf("content = %q, err = %v", b, err)
+	}
+}
+
+func TestExtractedFilesGetTheTimeTheyAreWrittenNotTheArchiveTime(t *testing.T) {
+	// The sweep judges a live extraction by the newest modification time in its
+	// tree. Release archives carry old header times, so if extraction ever
+	// preserved them, a running extraction would look ancient and be swept.
+	old := time.Date(2012, 3, 28, 0, 0, 0, 0, time.UTC)
+	dest, err := extractInto(t, writeArchive(t,
+		entry{h: tar.Header{Name: "go/f", Typeflag: tar.TypeReg, Mode: 0644, ModTime: old}, body: "x"},
+		entry{h: tar.Header{Name: "go/d", Typeflag: tar.TypeDir, Mode: 0755, ModTime: old}},
+	))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"f", "d"} {
+		info, err := os.Stat(filepath.Join(dest, "go", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if time.Since(info.ModTime()) > time.Minute {
+			t.Errorf("go/%s has the archive's time %v, not the time it was written", name, info.ModTime())
+		}
 	}
 }
