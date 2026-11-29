@@ -39,6 +39,7 @@ func mcpAllTools(pathEnv string) []*mcpTool {
 	return []*mcpTool{
 		toolStatus(pathEnv),
 		toolList(),
+		toolInstall(),
 	}
 }
 
@@ -130,4 +131,64 @@ func toolList() *mcpTool {
 			return toolOutput{Data: buildListJSON(installed, active, status, remote)}
 		},
 	}
+}
+
+func toolInstall() *mcpTool {
+	return &mcpTool{
+		name: "go_dist_install",
+		description: "Install a Go version, verified against the official checksum, without changing the machine-wide default. " +
+			"Nothing is downloaded if the version is already installed. This reaches go.dev and may take a while; progress is reported when the request has a progress token. " +
+			"Use go_dist_go to run `go` under the version afterwards.",
+		schema: objectSchema([]string{"version"}, map[string]any{
+			"version": map[string]any{"type": "string", "description": "A full Go version such as 1.26.2 (a leading `go` is allowed)."},
+		}),
+		openWorld: true, idempotent: true, defaultOn: true,
+		handler: func(ctx context.Context, c *mcpCall) toolOutput {
+			var a struct {
+				Version string `json:"version"`
+			}
+			if err := c.decodeArgs(&a); err != nil {
+				return toolFailure("invalid arguments: %v", err)
+			}
+			if a.Version == "" {
+				return toolFailure("invalid arguments: version is required")
+			}
+			v, err := parseVersion(a.Version)
+			if err != nil {
+				return toolFailure("%v", err)
+			}
+			warn := c.server.log
+			if warn == nil {
+				warn = io.Discard
+			}
+			s, err := newStoreContext(ctx, warn)
+			if err != nil {
+				return toolFailure("%v", err)
+			}
+			before := s.installedDefault()
+			if c.progress != nil {
+				stage := 0.0
+				s.progress = func(msg string) { stage++; c.progress(stage, msg) }
+			}
+			res, err := s.provision(v)
+			if err != nil {
+				return toolFailure("%v", err)
+			}
+			after := s.installedDefault()
+			return toolOutput{Data: map[string]any{
+				"version":         res.Version,
+				"downloaded":      res.Fetched,
+				"default":         nullable(after),
+				"default_changed": before != after,
+			}}
+		},
+	}
+}
+
+// nullable is s, or nil (JSON null) when s is empty.
+func nullable(s string) any {
+	if s == "" {
+		return nil
+	}
+	return s
 }

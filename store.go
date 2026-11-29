@@ -43,6 +43,7 @@ type store struct {
 	now                       func() time.Time // injectable clock for the sweep; nil means time.Now
 	pidAlive                  func(int) bool   // injectable liveness check for the sweep; nil means processAlive
 	notice                    io.Writer        // where the lock-wait notice goes; nil means os.Stderr
+	progress                  func(string)     // told the stage of an installation as it starts; nil means nobody listens
 	lockHeld                  bool             // this command holds the lock; guards against nested acquisition
 	lockPoll, lockNotice      time.Duration    // injectable lock timings; zero means the defaults
 	lockWait                  time.Duration
@@ -403,6 +404,7 @@ func (st *stagedToolchain) discard() { _ = os.RemoveAll(st.scratch) }
 // but scratch. The caller commits the result or discards it.
 func (s *store) stage(v string) (*stagedToolchain, error) {
 	client := s.client()
+	s.step("looking up the release")
 	releases, err := s.releaseList()
 	if err != nil {
 		return nil, err
@@ -416,6 +418,7 @@ func (s *store) stage(v string) (*stagedToolchain, error) {
 		base = "https://go.dev/dl/"
 	}
 	url := strings.TrimRight(base, "/") + "/" + selected.Filename
+	s.step("downloading " + selected.Filename)
 	req, err := http.NewRequestWithContext(s.context(), http.MethodGet, url, nil)
 	if err != nil {
 		return nil, err
@@ -449,6 +452,7 @@ func (s *store) stage(v string) (*stagedToolchain, error) {
 	if err = tmp.Close(); err != nil {
 		return nil, err
 	}
+	s.step("verifying the checksum")
 	if !strings.EqualFold(hex.EncodeToString(h.Sum(nil)), selected.SHA256) {
 		return nil, errors.New("download checksum does not match official release metadata")
 	}
@@ -457,6 +461,7 @@ func (s *store) stage(v string) (*stagedToolchain, error) {
 		return nil, err
 	}
 	st := &stagedToolchain{root: filepath.Join(scratch, "go"), scratch: scratch}
+	s.step("extracting")
 	if err = extractTarGz(s.context(), tmpName, scratch); err != nil {
 		st.discard()
 		return nil, s.cancelled(err)
@@ -583,6 +588,7 @@ func (s *store) provision(version string) (provisionResult, error) {
 	}
 	defer release()
 	if !s.isInstalled(v) {
+		s.step("installing")
 		if st == nil {
 			return provisionResult{}, fmt.Errorf("Go %s was uninstalled by another go-dist command; run the command again", v)
 		}
@@ -648,4 +654,11 @@ func (t *tagReader) Read(p []byte) (int, error) {
 		t.err = err
 	}
 	return n, err
+}
+
+// step tells whoever listens that an installation stage is starting.
+func (s *store) step(stage string) {
+	if s.progress != nil {
+		s.progress(stage)
+	}
 }

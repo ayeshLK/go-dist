@@ -233,3 +233,126 @@ func TestReadOnlyToolsAreListedWithHonestAnnotations(t *testing.T) {
 }
 
 func timeAgo(hours int) time.Time { return time.Now().Add(-time.Duration(hours) * time.Hour) }
+
+// installHome prepares a go-dist home served by an in-memory feed with versions
+// 1.88.6 (installed and the default) and 1.88.7 (not installed).
+func installHome(t *testing.T) (*store, *feedStats) {
+	t.Helper()
+	src, stats := fakeFeed(t, feedEntry{version: "1.88.6"}, feedEntry{version: "1.88.7"})
+	useFeed(t, src)
+	home := filepath.Join(t.TempDir(), ".go-dist")
+	t.Setenv("GODIST_HOME", home)
+	s, err := newStoreContext(nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustInstall(t, s, "1.88.6")
+	stats.archiveRequests = 0
+	return s, stats
+}
+
+func TestInstallToolAddsAVersionWithoutChangingTheDefault(t *testing.T) {
+	s, _ := installHome(t)
+	c := toolsClient(t, "/usr/bin")
+	res := c.callTool("go_dist_install", `{"version":"1.88.7"}`)
+	if res["isError"] != false {
+		t.Fatalf("%v", res)
+	}
+	data := toolData(t, res)
+	if data["version"] != "1.88.7" || data["downloaded"] != true || data["default_changed"] != false || data["default"] != "1.88.6" {
+		t.Errorf("result = %v", data)
+	}
+	if s.active() != "1.88.6" || !s.isInstalled("1.88.7") {
+		t.Fatalf("default %q, installed: %v", s.active(), s.isInstalled("1.88.7"))
+	}
+}
+
+func TestInstallToolDoesNothingForAnInstalledVersion(t *testing.T) {
+	_, stats := installHome(t)
+	c := toolsClient(t, "/usr/bin")
+	data := toolData(t, c.callTool("go_dist_install", `{"version":"go1.88.6"}`))
+	if data["downloaded"] != false || data["version"] != "1.88.6" || stats.archiveRequests != 0 {
+		t.Errorf("result = %v, archive requests = %d", data, stats.archiveRequests)
+	}
+}
+
+func TestInstallToolRejectsInvalidVersionsAndCreatesNothing(t *testing.T) {
+	home := filepath.Join(t.TempDir(), ".go-dist")
+	t.Setenv("GODIST_HOME", home)
+	c := toolsClient(t, "/usr/bin")
+	for _, args := range []string{`{"version":"../x"}`, `{"version":".hidden"}`, `{"version":"1.26"}`, `{"version":""}`, `{}`, `{"version":7}`, `{"version":"1.88.7","extra":true}`} {
+		res := c.callTool("go_dist_install", args)
+		if res["isError"] != true {
+			t.Errorf("%s: want an error result, got %v", args, res)
+		}
+	}
+	if _, err := os.Stat(home); !os.IsNotExist(err) {
+		t.Fatalf("an invalid install created the go-dist home: %v", err)
+	}
+}
+
+func TestInstallToolReportsProgressWithTheToken(t *testing.T) {
+	installHome(t)
+	c := toolsClient(t, "/usr/bin")
+	c.send(`{"jsonrpc":"2.0","id":55,"method":"tools/call","params":{"name":"go_dist_install","arguments":{"version":"1.88.7"},"_meta":{"progressToken":"p-1"}}}`)
+	var progress []float64
+	for {
+		m := c.recv()
+		if m["method"] == "notifications/progress" {
+			p := asMap(t, m["params"])
+			if p["progressToken"] != "p-1" || p["message"] == nil {
+				t.Errorf("progress params %v", p)
+			}
+			progress = append(progress, p["progress"].(float64))
+			continue
+		}
+		if m["id"] != float64(55) || m["result"] == nil {
+			t.Fatalf("unexpected message %v", m)
+		}
+		break
+	}
+	if len(progress) < 3 {
+		t.Fatalf("%d progress notifications, want one per stage", len(progress))
+	}
+	for i := 1; i < len(progress); i++ {
+		if progress[i] <= progress[i-1] {
+			t.Errorf("progress did not increase: %v", progress)
+		}
+	}
+}
+
+func TestInstallToolStopsWhenCancelledMidDownload(t *testing.T) {
+	s, _ := installHome(t)
+	reached := make(chan struct{}, 1)
+	stopped := make(chan struct{})
+	inner := s.httpClient.Transport
+	storeTestHook = func(st *store) {
+		st.releasesURL, st.downloadBase = s.releasesURL, s.downloadBase
+		st.httpClient = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			if strings.HasSuffix(r.URL.Path, ".tar.gz") {
+				reached <- struct{}{}
+				<-r.Context().Done() // the download hangs until the call is cancelled
+				close(stopped)
+				return nil, r.Context().Err()
+			}
+			return inner.RoundTrip(r)
+		})}
+	}
+	defer func() { storeTestHook = nil }()
+	c := toolsClient(t, "/usr/bin")
+	c.send(`{"jsonrpc":"2.0","id":77,"method":"tools/call","params":{"name":"go_dist_install","arguments":{"version":"1.88.7"}}}`)
+	<-reached
+	c.send(`{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":77}}`)
+	select {
+	case <-stopped:
+	case <-time.After(5 * time.Second):
+		t.Fatal("cancelling did not stop the download")
+	}
+	c.noMessage(300 * time.Millisecond)
+	if s.isInstalled("1.88.7") {
+		t.Fatal("a cancelled install left the version installed")
+	}
+	if entries, _ := os.ReadDir(s.tmpPath()); len(entries) != 0 {
+		t.Fatalf("a cancelled install left scratch behind: %v", entries)
+	}
+}
