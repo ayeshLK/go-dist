@@ -54,12 +54,12 @@ func TestTopLevelHelpListsEveryCommandAndTheEnvironment(t *testing.T) {
 func TestTheCommandListMatchesTheDispatcher(t *testing.T) {
 	// Every command the CLI dispatches has a help topic, and every topic is a
 	// command the CLI accepts (help is answered before dispatch).
-	for _, name := range []string{"install", "list", "uninstall", "use", "version", "init", "status", "exec", "help"} {
+	for _, name := range []string{"install", "list", "uninstall", "use", "version", "init", "status", "exec", "mcp", "help"} {
 		if findHelpTopic(name) == nil {
 			t.Errorf("command %q has no help topic", name)
 		}
 	}
-	if len(helpTopics) != 9 {
+	if len(helpTopics) != 10 {
 		t.Errorf("%d help topics; a new command needs a dispatcher case and a test here", len(helpTopics))
 	}
 }

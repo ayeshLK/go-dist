@@ -175,6 +175,8 @@ func runContext(ctx context.Context, args []string, out, errOut io.Writer, pathE
 		return statusCommand(args[1:], out, pathEnv)
 	case "exec":
 		return execCommand(ctx, args[1:], errOut, pathEnv)
+	case "mcp":
+		return mcpCommand(ctx, args[1:], os.Stdin, out, errOut, pathEnv)
 	case "use":
 		if len(args) != 2 {
 			return usageError("usage: go-dist use <version>")
