@@ -1,0 +1,18 @@
+## 0. Branch
+
+- [ ] 0.1 Create or switch to a dedicated feature branch before editing implementation files. Verify the active branch with `git branch --show-current` and keep commits on it for review through a pull request targeting `master`.
+
+## 1. Help in the CLI
+
+- [ ] 1.1 Add `help.go` with the command table (summary and page body per command: `install`, `list`, `uninstall`, `use`, `version`, `init`, `help`) and build the top-level help from it, listing the environment variables (`GODIST_HOME`) and pointing to `go-dist init` instead of the stale `PATH` sentence. Pages follow the design's four-part shape, wrapped at 80 columns, with the edge cases currently documented only in the README (version not installed, offline listing, fallback default after uninstall, project install leaving the default alone, what `init` prints and changes). Add Go tests: the top-level text lists every table command, every command has a page with Usage, Notes, and Example parts, no line exceeds 80 columns, and no page mentions `PATH` editing by hand. Mutation-check the table-driven listing and the page-shape test. Verify `go test ./...` and `make check` pass.
+- [ ] 1.2 Dispatch help before commands parse their arguments: `help` with zero or one topic, an exact `--help` or `-h` anywhere after a known command, before the operating-system check and before any store is opened; an unknown topic prints to standard error with the available commands and nothing to standard output and exits non-zero; more than one topic is a usage error. Add Go tests for each scenario in the `cli-help` spec: no arguments, `help`, `help use`, `use --help`, `install -h`, `uninstall 1.25.0 --help` (nothing uninstalled), `list --help`, an unknown topic, too many topics, and no go-dist home or files created by any form of help (isolated `HOME`). Mutation-check the interception order (help after store creation must fail the "creates nothing" test) and the exact-token match (`--helpful` is not help). Verify `go test ./...` and `make check` pass.
+
+## 2. README and SECURITY
+
+- [ ] 2.1 Rewrite `README.md` to the design's structure (about 120 lines): centered title and tagline, release, CI, and license badges, a navigation row, an nvm-style transcript captured from a real run in an isolated home, why go-dist, install (the one-liner, requirements, what the installer does to the shell, with the stale "first release" sentence removed), quick start, per-project versions, troubleshooting (`command not found: go`, IDEs and non-interactive programs, `GODIST_HOME`, opt-outs), verify, update, and uninstall in short form, and links to `SECURITY.md`, `CONTRIBUTING.md`, and the license. Move the by-hand verification commands and the extraction and atomic-switch paragraphs to `SECURITY.md` and update every link and printed hint that pointed at the old README sections (search the repository first). Verify every command in the README against the real binary in an isolated home with real shells.
+- [ ] 2.2 Add a Go test that reads `README.md` and checks that each command in its quick-start fenced block is a command in the help table and each `GODIST_*` name in a code span is documented by the top-level help. Mutation-check it by naming a command that does not exist. Verify `go test ./...` and `make check` pass.
+
+## 3. Metadata and integration
+
+- [ ] 3.1 After the pull request merges, set the repository description and topics with `gh repo edit` and confirm them with `gh repo view`.
+- [ ] 3.2 Push the feature branch and open a pull request targeting `master` with a `feat:` title. Verify all CI jobs pass and record the PR URL in the handoff.
