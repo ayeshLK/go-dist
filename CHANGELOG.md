@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.2.0](https://github.com/ayeshLK/go-dist/compare/v0.1.0...v0.2.0) (2026-11-29)
+
+
+### Features
+
+* make go-dist use work in the current terminal ([febf144](https://github.com/ayeshLK/go-dist/commit/febf144561c60d6f7640f499b2971e749d3c1020))
+* make go-dist use work in the current terminal ([e48a10a](https://github.com/ayeshLK/go-dist/commit/e48a10a8057519c808297bc7ef8b59bad8d832d9))
+
+
+### Bug Fixes
+
+* address review on shell integration and stabilise fish/zsh tests ([ff3a423](https://github.com/ayeshLK/go-dist/commit/ff3a4234593b1f3228c9dce9b8788f1f699c1cd5))
+* run the go-dist executable with `command` in the fish wrapper ([5503893](https://github.com/ayeshLK/go-dist/commit/55038933b285c410befaf420b110efd7b6f8f53b))
+
 ## 0.1.0 (2026-11-29)
 
 
