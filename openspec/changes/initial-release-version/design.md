@@ -24,7 +24,7 @@ Three ways to get 0.1.0 were considered:
 
 ### Reaching 1.0.0 is explicit
 
-No commit message produces 1.0.0 by itself while the version is below it. When the maintainer decides, they add a commit with a `Release-As: 1.0.0` footer. CONTRIBUTING says so.
+No commit message produces 1.0.0 by itself while the version is below it. When the maintainer decides, they add a commit with a `Release-As: 1.0.0` footer. The footer has to be in a **commit message**: Release Please reads commit messages, and a pull request description never reaches it. This repository squash-merges with the commit messages as the squashed message (`squash_merge_commit_message: COMMIT_MESSAGES`), and a merge commit carries only the pull request title, so text typed only into a pull request body is dropped and the version would silently stay below 1.0.0, which is safe but confusing. An empty commit does the job: `git commit --allow-empty -m "chore: release 1.0.0" -m "Release-As: 1.0.0"`. CONTRIBUTING says so.
 
 ### A test keeps the rule from regressing
 
@@ -32,10 +32,17 @@ No commit message produces 1.0.0 by itself while the version is below it. When t
 
 ### Verification after the merge
 
-The configuration can only be proven by Release Please itself. After the merge, the next run should regenerate the open release pull request with the title `release 0.1.0` and a manifest value of `0.1.0`. If it still says 1.0.0, the release must not proceed, and the cause is investigated before anything is published. This check is recorded in the pull request and repeated before the first release is cut.
+The configuration can only be proven by Release Please itself, and Release Please does not run on its own here: `.github/workflows/release-please.yml` (**Prepare release**) is `workflow_dispatch` only, so after the merge the open release pull request keeps saying 1.0.0 until someone dispatches it. The post-merge procedure is therefore explicit:
+
+1. Merge this pull request.
+2. Run the **Prepare release** workflow manually.
+3. Confirm the open release pull request is retitled `release 0.1.0` and its manifest value is `0.1.0`.
+4. Only then proceed to the release. If it still says 1.0.0, the release does not proceed, and the cause is investigated before anything is published.
+
+The "nothing is published until it passes" safeguard depends on step 3, so the procedure is recorded in the pull request and in the task list, and repeated before the first release is cut. Release Please's own source agrees with the diagnosis: with no latest release it uses the configured `initial-version`, else 1.0.0.
 
 ## Risks / Trade-offs
 
-- The cause is inferred from Release Please's documented behavior and from the pull request's diff, not reproduced locally. → The post-merge check above is the confirmation, and nothing is published until it passes.
+- The cause is inferred from Release Please's documented behavior, its source, and the pull request's diff, not reproduced locally. → The post-merge procedure above is the confirmation, and nothing is published until it passes.
 - The test asserts the exact `0.1.0` forever, though the key stops mattering after the first release. → It is cheap, and removing it later is a deliberate, reviewable act.
 - A maintainer may forget the `Release-As` footer when 1.0.0 is wanted. → The version simply stays below 1.0.0, which is the safe direction.

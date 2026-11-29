@@ -22,5 +22,5 @@ The first published release SHALL be version 0.1.0, and every release SHALL stay
 
 #### Scenario: Declaring 1.0.0
 - **GIVEN** the current version is below 1.0.0
-- **WHEN** a maintainer requests 1.0.0 explicitly in a commit
+- **WHEN** a maintainer requests 1.0.0 explicitly in a commit message
 - **THEN** the release pull request proposes 1.0.0, and without such a request no change produces 1.0.0

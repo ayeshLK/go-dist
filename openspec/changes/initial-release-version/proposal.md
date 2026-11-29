@@ -9,8 +9,8 @@ The first release pull request Release Please opened proposes **1.0.0**, not a 0
 - `release-please-config.json` sets `initial-version` to `0.1.0`, so the first release is 0.1.0. `bump-minor-pre-major` stays on, so afterwards features and breaking changes bump the minor version and fixes bump the patch, until 1.0.0 is declared.
 - A small test checks the Release Please configuration (a 0.x `initial-version`, `bump-minor-pre-major` on) and runs in the existing release-scripts CI job, so the rule cannot silently regress.
 - The `cli-release-distribution` spec gains a requirement that release versions start at 0.1.0 and stay below 1.0.0 until a maintainer declares it.
-- CONTRIBUTING gets a short note on versioning: the first release is 0.1.0, the version stays below 1.0.0, and 1.0.0 is declared explicitly with a `Release-As: 1.0.0` commit footer.
-- The open release pull request is not edited by hand: Release Please regenerates it when the configuration reaches `master`, and it should then propose 0.1.0. This is checked after the merge.
+- CONTRIBUTING gets a short note on versioning: the first release is 0.1.0, the version stays below 1.0.0, and 1.0.0 is declared explicitly with a `Release-As: 1.0.0` footer in a commit message (not in a pull request description).
+- The open release pull request is not edited by hand. Release Please does not rerun by itself: the **Prepare release** workflow is `workflow_dispatch` only, so the open pull request keeps saying 1.0.0 until someone dispatches it. After the merge the workflow is run manually and the regenerated pull request must say 0.1.0 before any release is cut.
 - Out of scope: the 1.0.0 criteria themselves, and any change to how releases are built, signed, or published.
 
 ## Capabilities
