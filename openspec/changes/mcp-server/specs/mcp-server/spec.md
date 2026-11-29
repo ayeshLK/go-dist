@@ -1,0 +1,184 @@
+## Purpose
+
+Defines how go-dist serves its tools to a client that speaks the Model Context Protocol, so that an agent can discover them, receive typed results, add a Go version, and run `go` under it without changing the machine-wide default, while the user keeps control of anything that changes shared state.
+
+## ADDED Requirements
+
+### Requirement: An MCP server over standard input and output
+`go-dist mcp` SHALL serve the Model Context Protocol over standard input and output, one JSON-RPC 2.0 message per line, and SHALL write nothing else to standard output: diagnostics go to standard error. It SHALL open no network listener. When its input closes, or it receives SIGINT or SIGTERM, it SHALL stop every call still running and every process they started, and then exit (status 0 when its input closed).
+
+#### Scenario: Only protocol messages on standard output
+- **WHEN** a client runs a session that lists and calls tools
+- **THEN** every line on standard output is one JSON-RPC message and nothing else appears there
+
+#### Scenario: End of input
+- **GIVEN** a `go_dist_go` call is running a command that has started a child process
+- **WHEN** the client closes the server's standard input
+- **THEN** the command and its child are stopped, and the server exits with status 0 and leaves nothing running
+
+#### Scenario: A termination signal
+- **GIVEN** a `go_dist_go` call is running a command that has started a child process
+- **WHEN** the server receives SIGTERM or SIGINT
+- **THEN** the command and its child are stopped and the server exits
+
+#### Scenario: The server is killed
+- **WHEN** the server is killed without a chance to clean up
+- **THEN** on Linux the kernel stops the commands it started, and on other systems that is not guaranteed and is documented
+
+#### Scenario: Ids are echoed exactly
+- **WHEN** a client sends requests with a string id and with an integer id too large for a float
+- **THEN** each response carries the identical id, and a request with a null id is rejected as invalid
+
+#### Scenario: A batch
+- **WHEN** the client sends a JSON array instead of a single message
+- **THEN** the server answers with an invalid-request error and keeps serving
+
+#### Scenario: Malformed input does not end the session
+- **WHEN** the client sends a line that is not valid JSON, then a valid request
+- **THEN** the server answers the first with a parse error and still answers the second
+
+#### Scenario: Unknown methods and arguments
+- **WHEN** the client calls an unknown method, or `mcp` is given an unknown flag
+- **THEN** a method error response is returned for the first, and a usage error with exit status 2 for the second
+
+### Requirement: Handshake and protocol version
+The server SHALL negotiate the protocol version (the client's own when supported), declare only the `tools` capability, answer only `initialize` and `ping` before initialization, and send annotations and structured content only to sessions whose version defines them, always mirroring a result as a text content block.
+
+#### Scenario: A supported version
+- **WHEN** the client sends `initialize` with a protocol version the server supports
+- **THEN** the response names that version, declares the `tools` capability, and gives `go-dist` and its version as the server
+
+#### Scenario: An unsupported version
+- **WHEN** the client requests a version the server does not support
+- **THEN** the response names the latest version the server supports, and the client may continue or disconnect
+
+#### Scenario: The oldest supported version
+- **WHEN** a client negotiates the oldest supported protocol version and lists and calls tools
+- **THEN** results arrive as text content blocks and the response carries no fields that version does not define
+
+#### Scenario: A request before initialization
+- **WHEN** the client calls `tools/list` before `initialize`
+- **THEN** the server answers with an error and does not list tools
+
+### Requirement: Tools are discoverable
+`tools/list` SHALL return every enabled tool with its name, a description, and a JSON Schema for its input, and SHALL describe each tool's effects honestly: read-only or not, destructive or not, and whether it reaches outside the machine. The tools on by default are `go_dist_status`, `go_dist_list`, `go_dist_install`, and `go_dist_go`; `go_dist_use` and `go_dist_uninstall` SHALL be listed and callable only when enabled with `--enable`.
+
+#### Scenario: Default tools
+- **WHEN** a client lists tools from `go-dist mcp`
+- **THEN** exactly the four default tools are listed, `go_dist_status` and `go_dist_list` marked read-only, and the others not
+
+#### Scenario: Honest annotations
+- **WHEN** a client lists the default tools in a session whose version has annotations
+- **THEN** `go_dist_status` is read-only; `go_dist_list` and `go_dist_install` are not destructive and reach the network; and `go_dist_go` is not read-only, is marked destructive and open-world, and its description says it runs arbitrary code with the user's permissions and environment
+
+#### Scenario: Enabling the shared-state tools
+- **WHEN** a client lists tools from `go-dist mcp --enable use,uninstall`
+- **THEN** `go_dist_use` and `go_dist_uninstall` are also listed
+
+#### Scenario: A tool that is not enabled
+- **WHEN** a client calls `go_dist_use` on a server started without `--enable use`
+- **THEN** the call is rejected as an unknown tool and the default is unchanged
+
+### Requirement: Read-only tools report state
+`go_dist_status` and `go_dist_list` SHALL return the same data as `go-dist status --json` and `go-dist list --json`, as structured content, and SHALL create nothing, including the go-dist home, and sweep nothing.
+
+#### Scenario: Status
+- **WHEN** a client calls `go_dist_status` with `for` set to `exec`
+- **THEN** the result's structured content has the fields of `go-dist status --json`, with the shell not counted as a problem, and it is not an error even when problems are reported
+
+#### Scenario: List offline
+- **WHEN** a client calls `go_dist_list` with `offline` true
+- **THEN** the result has `available_status` `offline` and no network request is made
+
+#### Scenario: No home exists
+- **GIVEN** no go-dist home exists
+- **WHEN** a client calls `go_dist_status` or `go_dist_list`
+- **THEN** the results report no versions and no go-dist home is created
+
+### Requirement: Installing a version never changes the default
+`go_dist_install` SHALL install the requested version with the same verification as `go-dist install`, without changing the machine-wide default, and return the version, whether it was downloaded, and that the default is unchanged. It SHALL validate the version as the CLI does, report progress when the client supplies a progress token, and stop when the client cancels.
+
+#### Scenario: Installing a missing version
+- **GIVEN** Go 1.25.0 is not installed and the default is 1.26.2
+- **WHEN** a client calls `go_dist_install` with version `1.25.0`
+- **THEN** 1.25.0 is installed, the default is still 1.26.2, and the result says it was downloaded
+
+#### Scenario: Already installed
+- **WHEN** a client calls `go_dist_install` for a version that is installed
+- **THEN** nothing is downloaded and the result says so
+
+#### Scenario: An invalid version
+- **WHEN** a client calls `go_dist_install` with `../x`
+- **THEN** the call fails as a tool error naming the invalid version, and nothing is created
+
+### Requirement: Run go under a chosen version
+`go_dist_go` SHALL run the `go` binary of the given installed version directly, without a shell, with the given arguments, in the given absolute directory (default: the server's), with that version's `bin` first on `PATH`, `GOROOT` set to it, and `GOTOOLCHAIN=local`. It SHALL give the command no standard input, capture standard output and standard error separately, and return the exit status, whether output was truncated, and whether it timed out. It SHALL NOT install a missing version.
+
+#### Scenario: Running a go command
+- **GIVEN** Go 1.25.0 is installed
+- **WHEN** a client calls `go_dist_go` with version `1.25.0` and arguments `["version"]`
+- **THEN** the result reports exit status 0 and standard output naming Go 1.25.0, and the default is unchanged
+
+#### Scenario: The command fails
+- **WHEN** the go command exits with a non-zero status
+- **THEN** the result carries that status and the captured output and is marked as an error, and the server stays up
+
+#### Scenario: A version that is not installed
+- **WHEN** a client calls `go_dist_go` for a version that is not installed
+- **THEN** the call fails as a tool error that says to call `go_dist_install` first, and nothing is downloaded
+
+#### Scenario: The protocol's input is not the command's
+- **WHEN** a command run by `go_dist_go` reads its standard input
+- **THEN** it reads nothing, and the protocol stream is not consumed
+
+#### Scenario: Output and time are bounded
+- **WHEN** a command writes more than the output limit or runs longer than the timeout
+- **THEN** the captured output is truncated and flagged, or the command is stopped and the result reports that it timed out
+
+#### Scenario: No shell is involved
+- **WHEN** a client passes shell syntax or a program name as arguments
+- **THEN** they are passed to `go` as plain arguments and no shell interprets them (what `go` itself then runs, as with `go run`, is outside go-dist's control)
+
+#### Scenario: The environment and directory are the user's
+- **WHEN** a command runs
+- **THEN** it inherits the server's whole environment and may use any existing absolute directory, because go-dist does not narrow either and says so
+
+#### Scenario: A bad directory
+- **WHEN** the directory is relative or does not exist
+- **THEN** the call fails as a tool error and nothing runs
+
+### Requirement: Shared-state tools are opt-in
+`go_dist_use` and `go_dist_uninstall`, when enabled, SHALL behave as `go-dist use` and `go-dist uninstall` for the given version, with the same validation, and SHALL report the outcome as structured content.
+
+#### Scenario: Use
+- **GIVEN** the server was started with `--enable use`
+- **WHEN** a client calls `go_dist_use` with an installed version
+- **THEN** that version becomes the default and the result names it
+
+#### Scenario: A version in use by this server
+- **GIVEN** a `go_dist_go` call is running with version 1.25.0
+- **WHEN** a client calls `go_dist_uninstall` for 1.25.0
+- **THEN** the call fails as a tool error saying the version is in use by a running call, and nothing is removed
+
+#### Scenario: A stray directory
+- **WHEN** a client calls `go_dist_uninstall` with a name that is not a version
+- **THEN** the call fails as a tool error and the directory is left alone
+
+### Requirement: Cancellation, progress, and errors
+The server SHALL stop a tool call and the processes it started when the client cancels it, send progress notifications when the request carries a progress token, and report tool failures, including bad arguments, as results marked as errors, reserving protocol errors for unparseable input, unknown methods, and unknown tools.
+
+#### Scenario: Cancelling a running command
+- **WHEN** a client cancels a running `go_dist_go` request
+- **THEN** the go process is stopped, no response is sent for the cancelled request, and the server keeps serving other requests
+
+#### Scenario: Progress
+- **WHEN** a client calls `go_dist_install` with a progress token
+- **THEN** progress notifications naming that token are sent while it runs
+
+#### Scenario: A mistyped argument
+- **WHEN** a client calls `go_dist_install` with `version` as a number, or with an unknown extra argument
+- **THEN** the call returns a result marked as an error that names the problem, and it is not a protocol error
+
+#### Scenario: Concurrent calls
+- **WHEN** a client sends several tool calls without waiting for the earlier ones
+- **THEN** each is answered with its own request id and none blocks the protocol loop
