@@ -14,5 +14,5 @@
 
 ## 3. Metadata and integration
 
-- [ ] 3.1 After the pull request merges, set the repository description and topics with `gh repo edit` and confirm them with `gh repo view`.
-- [ ] 3.2 Push the feature branch and open a pull request targeting `master` with a `feat:` title. Verify all CI jobs pass and record the PR URL in the handoff.
+- [x] 3.1 After the pull request merges, set the repository description and topics with `gh repo edit` and confirm them with `gh repo view`.
+- [x] 3.2 Push the feature branch and open a pull request targeting `master` with a `feat:` title. Verify all CI jobs pass and record the PR URL in the handoff. PR: https://github.com/ayeshLK/go-dist/pull/62
