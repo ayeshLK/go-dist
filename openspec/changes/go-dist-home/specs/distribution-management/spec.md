@@ -3,7 +3,7 @@
 ## ADDED Requirements
 
 ### Requirement: State lives in the go-dist home
-The CLI SHALL keep all of its state in the go-dist home: the absolute directory named by `GODIST_HOME` when it is set, otherwise `.go-dist` in the user's home directory.
+The CLI SHALL keep all of its state in the go-dist home: the absolute directory named by `GODIST_HOME` when it is set, otherwise `.go-dist` in the user's home directory. It SHALL mark the home it creates and SHALL never use an existing directory as its home unless that directory is empty or already marked.
 
 #### Scenario: Default location
 - **GIVEN** `GODIST_HOME` is not set
@@ -25,15 +25,30 @@ The CLI SHALL keep all of its state in the go-dist home: the absolute directory 
 - **WHEN** a user runs a command that needs the go-dist home
 - **THEN** the CLI exits with an error that names `GODIST_HOME`, and creates and changes nothing
 
-#### Scenario: No home directory
-- **GIVEN** `GODIST_HOME` is not set and the user's home directory cannot be determined
+#### Scenario: No usable home directory
+- **GIVEN** `GODIST_HOME` is not set and the user's home directory is unset, empty, or not an absolute path
 - **WHEN** a user runs a command that needs the go-dist home
 - **THEN** the CLI exits with an error and creates and changes nothing
 
-#### Scenario: Created when first needed
+#### Scenario: Trailing slash
+- **GIVEN** `GODIST_HOME` ends with a slash
+- **WHEN** a user runs a command that needs the go-dist home
+- **THEN** it behaves as if the slash were absent
+
+#### Scenario: Created and marked when first needed
 - **GIVEN** the go-dist home does not exist
 - **WHEN** a user runs `go-dist install`
-- **THEN** the go-dist home is created, while `go-dist version` and `go-dist --help` do not create it
+- **THEN** the go-dist home is created and marked as a go-dist home, while `go-dist version` and `go-dist --help` do not create it
+
+#### Scenario: An empty directory is adopted
+- **GIVEN** `GODIST_HOME` names an existing empty directory
+- **WHEN** a user runs `go-dist install`
+- **THEN** the directory is marked and used as the go-dist home
+
+#### Scenario: A directory that is not a go-dist home is not adopted
+- **GIVEN** `GODIST_HOME` names an existing directory that is not empty and carries no go-dist marker
+- **WHEN** a user runs a command that needs the go-dist home
+- **THEN** the CLI exits with an error saying the directory is not empty and is not a go-dist home, and creates and changes nothing in it
 
 ## MODIFIED Requirements
 

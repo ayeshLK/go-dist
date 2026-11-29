@@ -26,20 +26,20 @@ The uninstaller SHALL remove only the installed `go-dist` executable, unless the
 - **THEN** the uninstaller removes that directory and not `~/.go-dist`
 
 #### Scenario: Purge refuses when the directory cannot be determined safely
-- **WHEN** the purge option is used and `GODIST_HOME` is set but not absolute, or it is not set and the user's home directory is unset or empty
+- **WHEN** the purge option is used and `GODIST_HOME` is set but not absolute, or it is not set and the user's home directory is unset, empty, or not absolute
 - **THEN** the uninstaller exits with an error and removes nothing, not even the executable
 
 #### Scenario: Purge refuses a link or a non-directory
 - **WHEN** the purge option is used and the go-dist home exists but is a symbolic link or is not a directory
-- **THEN** the uninstaller exits with an error and removes nothing, not even the executable
+- **THEN** the uninstaller exits with an error that tells the user to remove it by hand, and removes nothing, not even the executable
 
-#### Scenario: Purge refuses a directory that holds anything else
-- **WHEN** the purge option is used and the go-dist home contains an entry that go-dist does not create
-- **THEN** the uninstaller exits with an error that names the unexpected entries and removes nothing, not even the executable
+#### Scenario: Purge refuses a directory that is not a go-dist home
+- **WHEN** the purge option is used and the directory does not carry the go-dist marker, whatever else it contains
+- **THEN** the uninstaller exits with an error saying it is not a go-dist home and that the user can remove it by hand, and removes nothing, not even the executable
 
-#### Scenario: Purge accepts go-dist's own entries
-- **WHEN** the purge option is used and the go-dist home holds only the entries go-dist creates, including a temporary link left by an interrupted switch and a Finder metadata file
-- **THEN** the uninstaller removes the directory
+#### Scenario: Purge removes a marked home
+- **WHEN** the purge option is used and the directory carries the go-dist marker
+- **THEN** the uninstaller removes the directory and everything in it
 
 #### Scenario: Nothing to purge
 - **WHEN** the purge option is used and the go-dist home does not exist
