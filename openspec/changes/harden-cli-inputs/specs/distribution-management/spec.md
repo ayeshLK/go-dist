@@ -27,6 +27,10 @@
 - **WHEN** a user runs `go-dist install 1.26`
 - **THEN** the CLI reports that 1.26 is not a release, suggests a full version such as 1.26.2, and points to `go-dist list`
 
+#### Scenario: A version with no patch component to uninstall
+- **WHEN** a user runs `go-dist uninstall 1.26`
+- **THEN** the CLI reports the same invalid-version error with the hint to give a full version, not a "not installed" warning
+
 #### Scenario: Prereleases are releases
 - **WHEN** a user runs `go-dist install 1.27rc1` or `go-dist uninstall 1.9.2rc2`
 - **THEN** the version is accepted as a possible release, because prereleases have no patch component and one historical release has both a patch and a prerelease

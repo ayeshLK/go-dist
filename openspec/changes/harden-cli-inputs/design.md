@@ -22,7 +22,7 @@ Alternative: keep `cleanVersion` and add the dot check everywhere. Rejected: it 
 
 ### The hint for a missing patch component
 
-From Go 1.21 on, a release always has a patch (`1.21.0`), so `1.26` can never be downloaded. `parseVersion` itself stays purely syntactic; `install` and `use` ask a small helper whether the parsed version is a 1.21-or-later version with no patch and no prerelease and, if so, return the hint error. Release candidates such as `1.27rc1` have no patch and are real releases, and versions before 1.21 (`1.20`) are real releases, so both pass through. The hint says what to type, not what the newest patch is, because that needs the network.
+From Go 1.21 on, a release always has a patch (`1.21.0`), so `1.26` can never be downloaded. `parseVersion` itself stays purely syntactic; `install`, `use`, and `uninstall` ask a small helper whether the parsed version is a 1.21-or-later version with no patch and no prerelease and, if so, return the hint error. Release candidates such as `1.27rc1` have no patch and are real releases, and versions before 1.21 (`1.20`) are real releases, so both pass through. `uninstall` reports the same invalid-version error with the hint, not a "not installed" warning: no directory can exist under a name that is never a release, so there is nothing to converge on. The hint says what to type, not what the newest patch is, because that needs the network.
 
 ### Validate before creating
 
@@ -42,7 +42,7 @@ From Go 1.21 on, a release always has a patch (`1.21.0`), so `1.26` can never be
 ## Risks / Trade-offs
 
 - [A stricter parser rejects an input that used to work] → Inputs the old checks let through (`1`, `1rc1`, `.hidden`, over-long numbers) failed later at the network or the file system. On the official release list the one real release the old pattern rejected, `go1.9.2rc2`, is accepted by the tightened pattern, so it can still be installed, selected, and uninstalled. Tests pin the accepted forms, including that release.
-- [`use` and `uninstall` act on names that exist on disk, which the release grammar might not cover] → Every name on the official release list matches the pattern; a test checks a table of real historical names (`1.0`, `1.9.2rc2`, `1.20rc3`, `1.21.0`, `1.27rc1`).
+- [`use` and `uninstall` act on names that exist on disk, which the release grammar might not cover] → Every name on the official release list matches the pattern except `go1`, the 2012 original, which is deliberately invalid because a minor is required (`1` is not worth a special case); a test checks a hand-picked table of real historical names (`1.0`, `1.9.2rc2`, `1.20rc3`, `1.21.0`, `1.27rc1`) and pins `1` as invalid.
 - [Restricting `push` to `master` stops CI on a branch with no pull request] → Intended; a pull request is the review path, and release branches open pull requests too.
 
 ## Migration Plan
