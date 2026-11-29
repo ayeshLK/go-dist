@@ -55,12 +55,12 @@ Running `go-dist help <topic>` for a topic that is not a command SHALL report th
 - **THEN** the usage `go-dist help [command]` is reported as an error
 
 ### Requirement: Documentation matches the CLI
-The commands and environment variables that the README presents SHALL exist in the CLI and be described by its help, so that the README can stay short and defer to `go-dist help` for detail.
+The commands and environment variables that the README presents SHALL exist and be documented: commands by the CLI's help, variables by the CLI's help or by the installer or uninstaller script that reads them, so that the README can stay short and defer to `go-dist help` for detail.
 
 #### Scenario: README commands exist
 - **WHEN** the commands shown in the README quick start are checked against the CLI
 - **THEN** each is a command whose help page exists
 
-#### Scenario: README environment variables are documented in help
-- **WHEN** the environment variables the README names are checked against the top-level help
-- **THEN** each appears in the help
+#### Scenario: README environment variables are documented
+- **WHEN** the environment variables the README names are checked
+- **THEN** each is documented by the top-level help or, for the installer and uninstaller variables, by the script that reads it, and `GODIST_HOME` is documented by the help

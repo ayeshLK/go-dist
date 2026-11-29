@@ -538,7 +538,7 @@ func TestRunUninstallUsageErrorsCreateNothing(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("GODIST_HOME", "") // an empty value counts as unset
-	for _, args := range [][]string{{"uninstall"}, {"uninstall", "1.2.3", "1.2.4"}, {"uninstall", "--help"}, {"uninstall", "-h"}, {"uninstall", "--all"}} {
+	for _, args := range [][]string{{"uninstall"}, {"uninstall", "1.2.3", "1.2.4"}, {"uninstall", "--all"}} {
 		var out, errOut bytes.Buffer
 		err := run(args, &out, &errOut, "/usr/bin")
 		if err == nil || err.Error() != "usage: go-dist uninstall <version>" {
