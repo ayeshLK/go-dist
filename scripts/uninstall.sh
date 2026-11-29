@@ -27,6 +27,9 @@
 #   GODIST_INSTALL_DIR   directory holding go-dist (default: ~/.local/bin)
 #   GODIST_HOME          the go-dist home to purge; an absolute path (default:
 #                        ~/.go-dist). The go-dist CLI reads the same variable.
+#   GODIST_NO_MODIFY_PROFILE=1   leave shell profiles alone (by default the block the
+#                        installer added to a shell profile is removed)
+#   GODIST_PROFILE       an additional profile file to remove the block from
 #   GODIST_PURGE         set to 1 to also remove the go-dist home, after listing
 #                        what is removed. Only a directory that go-dist marked
 #                        (it holds a .go-dist-home file) is ever removed, and
@@ -36,6 +39,10 @@ set -euo pipefail
 install_dir="${GODIST_INSTALL_DIR:-}"
 marker_name=".go-dist-home"
 marker_line="go-dist home"
+# The block the installer adds to a shell profile (see install.sh).
+block_start='# >>> go-dist >>>'
+block_end='# <<< go-dist <<<'
+created_line='# go-dist created this file; the uninstaller removes it if nothing else is in it.'
 
 die() { echo "go-dist uninstall: $*" >&2; exit 1; }
 
@@ -66,6 +73,89 @@ has_marker() {
   [[ -f "$marker" && ! -L "$marker" ]] || return 1
   IFS= read -r first < "$marker" || [[ -n "$first" ]] || return 1
   [[ "$first" == "$marker_line" ]]
+}
+
+# resolve_link follows symbolic links so the real file is edited, as the installer does.
+resolve_link() {
+  local p="$1" l n=0
+  while [[ -L "$p" ]]; do
+    n=$((n + 1))
+    [[ "$n" -le 40 ]] || return 1
+    l="$(readlink "$p")" || return 1
+    case "$l" in /*) p="$l" ;; *) p="$(dirname "$p")/$l" ;; esac
+  done
+  printf '%s' "$p"
+}
+
+# profile_candidates prints every file the installer can have put the block in:
+# whatever shell the user ran it from, so the shell in use now does not matter.
+profile_candidates() {
+  local h="${HOME:-}" xdg="${XDG_CONFIG_HOME:-}"
+  if [[ -n "$h" ]]; then
+    if [[ -n "${ZDOTDIR:-}" ]]; then printf '%s\n' "$ZDOTDIR/.zshrc"; fi
+    printf '%s\n' "$h/.zshrc" "$h/.bash_profile" "$h/.bash_login" "$h/.profile" "$h/.bashrc"
+    case "$xdg" in /*) printf '%s\n' "$xdg/fish/conf.d/go-dist.fish" ;; esac
+    printf '%s\n' "$h/.config/fish/conf.d/go-dist.fish"
+  fi
+  if [[ -n "${GODIST_PROFILE:-}" ]]; then printf '%s\n' "$GODIST_PROFILE"; fi
+}
+
+# remove_block removes the block, and the one blank line the installer put before it,
+# from a profile, and prints what it did: none, removed, deleted, damaged, or
+# error:<reason>. It edits through symbolic links, keeps the file's permissions, and
+# changes nothing else. A file that the installer created (the block says so) is
+# deleted if only whitespace is left, because an empty ~/.bash_profile would go on
+# shadowing ~/.profile; a file that existed before is never deleted. A start marker
+# with no end marker is damage: the file is left unchanged.
+remove_block() {
+  local profile="$1" target dir tmp created=0 rc=0
+  if [[ ! -e "$profile" && ! -L "$profile" ]]; then echo none; return 0; fi
+  target="$(resolve_link "$profile")" || { echo none; return 0; }
+  if [[ ! -f "$target" || ! -r "$target" ]] || ! grep -qxF "$block_start" "$target"; then echo none; return 0; fi
+  [[ -w "$target" ]] || { echo "error:$target cannot be written"; return 1; }
+  dir="$(dirname "$target")"
+  [[ -w "$dir" ]] || { echo "error:cannot write in $dir"; return 1; }
+  if grep -qxF "$created_line" "$target"; then created=1; fi
+  tmp="$(mktemp "$dir/.go-dist-profile.XXXXXX")" || { echo "error:cannot create a temporary file in $dir"; return 1; }
+  cp -p "$target" "$tmp" || { rm -f "$tmp"; echo "error:cannot copy $target"; return 1; }
+  awk -v startm="$block_start" -v endm="$block_end" '
+    {
+      if (state == 1) { if ($0 == endm) state = 0; next }
+      if ($0 == startm) { held = 0; state = 1; next }
+      if (held) { print ""; held = 0 }
+      if ($0 == "") { held = 1; next }
+      print
+    }
+    END { if (state == 1) exit 3; if (held) print "" }' "$target" > "$tmp" || rc=$?
+  if [[ "$rc" -eq 3 ]]; then rm -f "$tmp"; echo damaged; return 0; fi
+  if [[ "$rc" -ne 0 ]]; then rm -f "$tmp"; echo "error:cannot rewrite $target"; return 1; fi
+  if [[ "$created" == 1 && ! -L "$profile" ]] && ! grep -q '[^[:space:]]' "$tmp"; then
+    rm -f "$tmp" "$target" || { echo "error:cannot remove $target"; return 1; }
+    echo deleted
+    return 0
+  fi
+  mv -f "$tmp" "$target" || { rm -f "$tmp"; echo "error:cannot replace $target"; return 1; }
+  echo removed
+}
+
+# remove_blocks removes the block from every candidate profile, once per real file,
+# and never fails the uninstall: problems are warnings.
+remove_blocks() {
+  local candidate real seen="" result
+  while IFS= read -r candidate; do
+    real="$(resolve_link "$candidate" 2>/dev/null || true)"
+    case "$seen" in *"|$real|"*) continue ;; esac
+    seen="$seen|$real|"
+    if result="$(remove_block "$candidate")"; then
+      case "$result" in
+        removed) echo "removed the go-dist block from $candidate" ;;
+        deleted) echo "removed $candidate (it only held the go-dist block)" ;;
+        damaged) echo "warning: $candidate has a go-dist block with no end marker, so it was left unchanged; remove the block by hand" >&2 ;;
+      esac
+    else
+      echo "warning: could not remove the go-dist block from $candidate: ${result#error:}" >&2
+    fi
+  done < <(profile_candidates)
 }
 
 main() {
@@ -101,6 +191,10 @@ main() {
   else
     echo "go-dist is not installed at $binary"
   fi
+
+  # The shell setup the installer added goes too, so no terminal is left with a stale
+  # block. This runs on every uninstall, not only a purge.
+  if [[ "${GODIST_NO_MODIFY_PROFILE:-}" != 1 ]]; then remove_blocks; fi
 
   if [[ "$purge" == 1 ]]; then
     if [[ -d "$home" ]]; then

@@ -351,6 +351,8 @@ jobs:
           done
 
           install_dir="$RUNNER_TEMP/go-dist-bin"
+          # The runner's own shell profile is not the subject of this test.
+          export GODIST_NO_MODIFY_PROFILE=1
           export GODIST_RELEASE_DIR="$GITHUB_WORKSPACE/dist" GODIST_VERSION="$RELEASE_TAG" GODIST_INSTALL_DIR="$install_dir"
           bash dist/install.sh
           [[ "$("$install_dir/go-dist" version)" == "go-dist $EXPECTED_VERSION" ]]

@@ -1,0 +1,23 @@
+# go-dist shell integration, printed by: go-dist init fish
+set -g __godist_bin '/home/me/.go-dist/bin'
+set -g __godist_exe '/home/me/.local/bin/go-dist'
+function __godist_front
+    set -l rest
+    for entry in $PATH
+        if test "$entry" != "$__godist_bin"
+            set rest $rest $entry
+        end
+    end
+    set -gx PATH $__godist_bin $rest
+end
+__godist_front
+set -gx GODIST_INIT 1
+function go-dist
+    $__godist_exe $argv
+    set -l code $status
+    switch "$argv[1]"
+        case use install uninstall
+            __godist_front
+    end
+    return $code
+end

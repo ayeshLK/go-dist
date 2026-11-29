@@ -103,6 +103,32 @@ project_output="$(cd project && GOTOOLCHAIN=path go version)"
 echo "$project_output"
 [[ "$project_output" == *"go$PROJECT_VERSION "* ]]
 
+# Shell integration: a shell that has only evaluated `go-dist init` (managed bin
+# not on PATH beforehand) finds go, and `go-dist use` changes what `go` is in the
+# same shell with no new terminal. GOTOOLCHAIN=local keeps Go from switching.
+clean_path=":$PATH:"
+clean_path="${clean_path//:$managed_bin:/:}"; clean_path="${clean_path#:}"; clean_path="${clean_path%:}"
+for shell_name in bash zsh; do
+  command -v "$shell_name" >/dev/null || continue
+  shell_output="$(PATH="$clean_path" GOTOOLCHAIN=local "$shell_name" -c '
+    bin="$1"; first="$2"; second="$3"; managed="$4"
+    if [ "$(command -v go 2>/dev/null)" = "$managed/go" ]; then echo "managed go was on PATH before init" >&2; exit 1; fi
+    eval "$("$bin" init)"
+    if [ "$(command -v go)" != "$managed/go" ]; then echo "init did not put the managed go first" >&2; exit 1; fi
+    go version
+    go-dist use "$second" >/dev/null
+    go version
+    go-dist use "$first" >/dev/null
+    go version
+  ' _ "$bin" "$DEFAULT_VERSION" "$PROJECT_VERSION" "$managed_bin")"
+  echo "$shell_name: $shell_output"
+  [[ "$(sed -n 1p <<<"$shell_output")" == *"go$DEFAULT_VERSION "* ]]
+  [[ "$(sed -n 2p <<<"$shell_output")" == *"go$PROJECT_VERSION "* ]]
+  [[ "$(sed -n 3p <<<"$shell_output")" == *"go$DEFAULT_VERSION "* ]]
+done
+list_output="$("$bin" list --offline)"
+grep -qx "\* go$DEFAULT_VERSION" <<<"$list_output"      # back on the default
+
 # One full list call: both sections, installed versions are not repeated under
 # Available, and the newest stable release is marked exactly once.
 full_list="$("$bin" list)"

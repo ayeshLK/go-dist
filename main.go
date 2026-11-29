@@ -156,7 +156,9 @@ func runContext(ctx context.Context, args []string, out, errOut io.Writer, pathE
 		if err != nil {
 			return err
 		}
-		return uninstallCommand(store, args[1], out, errOut)
+		return uninstallCommand(store, args[1], out, errOut, pathEnv)
+	case "init":
+		return initCommand(args[1:], os.Getenv("SHELL"), out)
 	case "use":
 		if len(args) != 2 {
 			return errors.New("usage: go-dist use <version>")
@@ -169,7 +171,7 @@ func runContext(ctx context.Context, args []string, out, errOut io.Writer, pathE
 			return err
 		}
 		fmt.Fprintf(out, "Using Go %s as the machine-wide default\n", args[1])
-		return store.pathGuidance(out, pathEnv)
+		return store.pathGuidance(out, pathEnv, guidanceDefault)
 	default:
 		return fmt.Errorf("unknown command %q; run 'go-dist --help' for usage", args[0])
 	}
@@ -205,7 +207,7 @@ func installCommand(store *store, version string, out, errOut io.Writer, pathEnv
 	} else {
 		fmt.Fprintf(out, "Using Go %s as the machine-wide default\n", res.Version)
 	}
-	return store.pathGuidance(out, pathEnv)
+	return store.pathGuidance(out, pathEnv, guidanceDefault)
 }
 
 // parseListArgs parses the arguments of list. Anything other than --offline is
@@ -254,7 +256,7 @@ func listCommand(store *store, offline bool, out, errOut io.Writer) error {
 // to the newest stable remaining version, or clears the default when none
 // remains. A version that is not installed is a warning, not an error, so
 // cleanup scripts converge on the state they ask for.
-func uninstallCommand(store *store, version string, out, errOut io.Writer) error {
+func uninstallCommand(store *store, version string, out, errOut io.Writer, pathEnv string) error {
 	res, err := store.uninstall(version)
 	if errors.Is(err, errNotInstalled) {
 		v, _ := cleanVersion(version)
@@ -271,6 +273,9 @@ func uninstallCommand(store *store, version string, out, errOut io.Writer) error
 		switch {
 		case res.WasDefault && res.NewDefault != "":
 			fmt.Fprintf(out, "Using Go %s as the machine-wide default (was %s)\n", res.NewDefault, res.Version)
+			if gerr := store.pathGuidance(out, pathEnv, guidanceDefault); gerr != nil && err == nil {
+				err = gerr
+			}
 		case res.WasDefault:
 			if remaining, _ := store.installedNames(); len(remaining) == 0 {
 				fmt.Fprintln(out, "No managed Go distributions remain; no default is set")
@@ -335,7 +340,7 @@ func installProjectCommand(store *store, dir string, env projectEnv, out, errOut
 	if setting.Warn != "" {
 		fmt.Fprintf(errOut, "warning: %s, so Go will not select Go %s for this project\n", setting.Warn, res.Version)
 	}
-	if err := store.pathGuidance(out, pathEnv); err != nil {
+	if err := store.pathGuidance(out, pathEnv, guidanceProject); err != nil {
 		return err
 	}
 	if base == nil {
@@ -362,6 +367,8 @@ Commands:
                      stable remaining version becomes the default
   use <version>      Select the default for ordinary go commands
   version            Print the go-dist version
+  init [shell]       Print shell code (bash, zsh, sh, fish) that puts the managed go
+                     first on PATH; the installer adds it to your shell profile
 
 Distributions and activation state are stored in the go-dist home: ~/.go-dist,
 or the absolute directory named by GODIST_HOME.
@@ -394,12 +401,4 @@ func pathContains(pathEnv, dir string) bool {
 		}
 	}
 	return false
-}
-
-func (s *store) pathGuidance(w io.Writer, pathEnv string) error {
-	if !pathContains(pathEnv, s.bin) {
-		_, err := fmt.Fprintf(w, "Add %s to PATH to use the managed go command and versioned toolchains.\n", s.bin)
-		return err
-	}
-	return nil
 }

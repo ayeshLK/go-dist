@@ -12,11 +12,18 @@ Release archives for Linux and macOS on amd64 and arm64 are published on the [re
 curl -fsSL https://github.com/ayeshLK/go-dist/releases/latest/download/install.sh | bash
 ```
 
-This needs `bash`, `curl`, and [`cosign`](https://docs.sigstore.dev/cosign/system_config/installation/) on your `PATH`. The script resolves the latest stable release, selects your platform, and verifies the manifest signature, the signed version, the archive checksum, and the archive signature before it replaces anything. It installs `go-dist` into `~/.local/bin` (override with `GODIST_INSTALL_DIR`); if that directory is not on your `PATH`, add it and open a new terminal:
+This needs `bash`, `curl`, and [`cosign`](https://docs.sigstore.dev/cosign/system_config/installation/) on your `PATH`. The script resolves the latest stable release, selects your platform, and verifies the manifest signature, the signed version, the archive checksum, and the archive signature before it replaces anything. It installs `go-dist` into `~/.local/bin` (override with `GODIST_INSTALL_DIR`); if that directory is not on your `PATH`, the installer says so and prints the line to add.
 
-```sh
-export PATH="$HOME/.local/bin:$PATH"
-```
+The installer also sets up your shell so `go-dist use` works in the terminal you are in, the way `nvm use` does. It adds one marked block to one startup file, chosen from `$SHELL`:
+
+| Shell | File | Why |
+|---|---|---|
+| zsh | `~/.zshrc` (or `$ZDOTDIR/.zshrc`) | read by every interactive zsh |
+| bash on Linux | `~/.bashrc` | read by interactive shells |
+| bash on macOS | the first of `~/.bash_profile`, `~/.bash_login`, `~/.profile` that exists, else `~/.bash_profile` | Terminal starts login shells, which skip `~/.bashrc` |
+| fish | `~/.config/fish/conf.d/go-dist.fish` | fish reads every file in `conf.d` |
+
+The block runs `go-dist init`, which puts the managed `bin` directory first on `PATH` and, in bash and zsh, makes `go-dist use`, `install`, and `uninstall` take effect in the same terminal. Open a new terminal or run `source ~/.zshrc` (your file) to start using it. Re-running the installer replaces the block in place; it never adds a second one. Set `GODIST_PROFILE` to a file to use that file instead, or `GODIST_NO_MODIFY_PROFILE=1` to leave every profile alone (the installer then prints the line to add). The setup applies to interactive shells; an IDE or a non-interactive script that does not read your startup file must put the managed `bin` directory on its own `PATH`.
 
 **Update** by running the same command again. It replaces the executable atomically, never touches your go-dist home or the managed Go distributions in it, and says what it did: `installed go-dist 0.2.0 at ~/.local/bin/go-dist (previously 0.1.0)`, or `(already at this version)` when nothing changed. To pin a release, pass its tag:
 
@@ -24,7 +31,7 @@ export PATH="$HOME/.local/bin:$PATH"
 curl -fsSL https://github.com/ayeshLK/go-dist/releases/download/v0.1.0/install.sh | GODIST_VERSION=v0.1.0 bash
 ```
 
-**Uninstall** with the matching script. It removes the `go-dist` executable only; your go-dist home and the managed Go distributions in it stay where they are:
+**Uninstall** with the matching script. It removes the `go-dist` executable and the block it added to your shell profile (a file the installer created is removed when nothing else is in it); your go-dist home and the managed Go distributions in it stay where they are. Set `GODIST_NO_MODIFY_PROFILE=1` to leave profiles alone:
 
 ```sh
 curl -fsSL https://github.com/ayeshLK/go-dist/releases/latest/download/uninstall.sh | bash
@@ -36,7 +43,7 @@ To remove the go-dist home too, with every managed Go distribution in it, opt in
 curl -fsSL https://github.com/ayeshLK/go-dist/releases/latest/download/uninstall.sh | GODIST_PURGE=1 bash
 ```
 
-Afterwards, remove any `PATH` lines you added for `~/.local/bin` or for go-dist's managed `bin` directory.
+Afterwards, remove any `PATH` lines you added yourself for `~/.local/bin` or for go-dist's managed `bin` directory; the uninstaller only removes the block it wrote.
 
 The scripts are published as signed assets of each release, so a script change reaches you only through a reviewed, approved release; the one-liners fetch them from the latest stable release, not from a branch. A piped script is still code you run before you can read it, and no signature can be checked on a pipe. The route below lets you read and verify it first. If a download fails, `curl -f` makes the command fail instead of running an empty script. The one-liners work once the first release is published; until then, build from source.
 
@@ -89,7 +96,7 @@ It prints `Resolved latest to Go 1.27.4` before downloading, then behaves exactl
 
 Installing a version that is already installed prints a warning on stderr and changes nothing, so it is safe to re-run in scripts. A successful exit from a re-run does **not** mean that version is the default; run `go-dist use <version>` to select it.
 
-Everything go-dist keeps (the managed distributions, the active state, the managed command links, scratch files, and a lock) lives in one directory, the **go-dist home**: `~/.go-dist` on both Linux and macOS. Set `GODIST_HOME` to an absolute path to put it somewhere else, for example on a larger disk; a relative path is refused, and so is a home directory that is unset or not absolute. go-dist marks a home it creates with a `.go-dist-home` file, and it will not use an existing directory that is not empty and has no marker, so pointing `GODIST_HOME` at a folder you keep other things in is refused rather than adopted. The marker also is what lets the uninstaller's opt-in purge refuse anything go-dist did not create: purge removes everything inside a marked home, including files you put there yourself, so do not keep other things in it. To relocate a home, move the directory, point `GODIST_HOME` at its new place, and update the `PATH` entry for its `bin` directory (every link inside is relative, so they keep working). Existing Go installations are left untouched. Installation downloads the official release archive and checks its SHA-256 against the official release metadata. The archive is then unpacked defensively: every entry must be inside the archive's `go/` directory, nothing is ever written through a symbolic link, symbolic links must resolve to somewhere inside that directory, and file modes are normalized (no setuid, setgid, or sticky bits, and no group or other write). An archive that breaks any of these is rejected as a whole and nothing is installed.
+Everything go-dist keeps (the managed distributions, the active state, the managed command links, scratch files, and a lock) lives in one directory, the **go-dist home**: `~/.go-dist` on both Linux and macOS. Set `GODIST_HOME` to an absolute path to put it somewhere else, for example on a larger disk; a relative path is refused, and so is a home directory that is unset or not absolute. go-dist marks a home it creates with a `.go-dist-home` file, and it will not use an existing directory that is not empty and has no marker, so pointing `GODIST_HOME` at a folder you keep other things in is refused rather than adopted. The marker also is what lets the uninstaller's opt-in purge refuse anything go-dist did not create: purge removes everything inside a marked home, including files you put there yourself, so do not keep other things in it. To relocate a home, move the directory and point `GODIST_HOME` at its new place; `go-dist init` follows it (every link inside is relative, so they keep working). Existing Go installations are left untouched. Installation downloads the official release archive and checks its SHA-256 against the official release metadata. The archive is then unpacked defensively: every entry must be inside the archive's `go/` directory, nothing is ever written through a symbolic link, symbolic links must resolve to somewhere inside that directory, and file modes are normalized (no setuid, setgid, or sticky bits, and no group or other write). An archive that breaks any of these is rejected as a whole and nothing is installed.
 
 ## List installed and available versions
 
@@ -140,13 +147,13 @@ bin/go        -> ../active/bin/go             follows the default; written once,
 bin/go1.23.4  -> ../versions/1.23.4/bin/go    one per version; deliberately does not follow the default
 ```
 
-Switching the default is therefore a single atomic step: `active` is replaced with one rename, so the default is always either the old version or the new one, never a mix, and a failed switch leaves the old default in place. The versioned command stays tied to its own version so a project's `toolchain` line always finds exactly that version. Because every link is relative, you can move the whole go-dist home and `go` keeps working. `list`, `version`, and installing a project's toolchain do not touch `bin/go`. Add the manager's `bin` directory to your shell `PATH` when prompted. For example, using the printed path:
+Switching the default is therefore a single atomic step: `active` is replaced with one rename, so the default is always either the old version or the new one, never a mix, and a failed switch leaves the old default in place. The versioned command stays tied to its own version so a project's `toolchain` line always finds exactly that version. Because every link is relative, you can move the whole go-dist home and `go` keeps working. `list`, `version`, and installing a project's toolchain do not touch `bin/go`. If `go` is not found after `go-dist use`, your shell is not set up yet. `go-dist` tells you what is missing and prints the exact commands. To set up a shell by hand, add one line to its startup file (`~/.zshrc`, `~/.bashrc`, or `~/.bash_profile`):
 
 ```sh
-export PATH="$HOME/.go-dist/bin:$PATH"
+eval "$(go-dist init)"
 ```
 
-Use that line in your shell startup file if you want it in future sessions. `go-dist` does not edit shell or system configuration. If you set `GODIST_HOME`, use the `bin` directory inside it.
+For fish, put `go-dist init fish | source` in `~/.config/fish/conf.d/go-dist.fish`. `go-dist init` only prints shell code; it changes nothing itself. It follows `GODIST_HOME`, so a relocated go-dist home needs no further edit.
 
 Outside a project that asks for something else, the `go` command found through the manager's `bin` directory uses the selected machine-wide default. Go continues to apply its own project selection rules, described next.
 
