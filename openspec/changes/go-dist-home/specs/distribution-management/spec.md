@@ -45,6 +45,16 @@ The CLI SHALL keep all of its state in the go-dist home: the absolute directory 
 - **WHEN** a user runs `go-dist install`
 - **THEN** the directory is marked and used as the go-dist home
 
+#### Scenario: Parallel first runs
+- **GIVEN** the go-dist home does not exist
+- **WHEN** two `go-dist install` commands for different versions are started at the same time
+- **THEN** both succeed and the home carries exactly one marker
+
+#### Scenario: Interrupted creation is recovered
+- **GIVEN** a run was interrupted after creating the go-dist home but before marking it, leaving an empty directory
+- **WHEN** a user runs `go-dist install`
+- **THEN** the directory is marked and used, without any manual repair
+
 #### Scenario: A directory that is not a go-dist home is not adopted
 - **GIVEN** `GODIST_HOME` names an existing directory that is not empty and carries no go-dist marker
 - **WHEN** a user runs a command that needs the go-dist home
