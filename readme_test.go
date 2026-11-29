@@ -170,3 +170,32 @@ func TestAgentsDocumentsTheExitStatusesTheHelpDocuments(t *testing.T) {
 		t.Errorf("AGENTS.md names a different JSON schema number than the code (%d)", jsonSchema)
 	}
 }
+
+func TestAgentsNamesExactlyTheToolsTheServerCanOffer(t *testing.T) {
+	b, err := os.ReadFile("AGENTS.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	agents := string(b)
+	found := map[string]bool{}
+	for _, m := range regexp.MustCompile("`(go_dist_[a-z_]+)`").FindAllStringSubmatch(agents, -1) {
+		found[m[1]] = true
+	}
+	offered := map[string]bool{}
+	for _, tool := range mcpAllTools("/usr/bin") {
+		offered[tool.name] = true
+		if !found[tool.name] {
+			t.Errorf("AGENTS.md does not mention the tool %s", tool.name)
+		}
+	}
+	for name := range found {
+		if !offered[name] {
+			t.Errorf("AGENTS.md names %s, which the server does not offer", name)
+		}
+	}
+	for _, want := range []string{"arbitrary code execution", "Do not auto-approve", "whole environment", "any absolute path", "roots", "SIGKILL", "macOS", "--enable use,uninstall", `["mcp"]`, "2026-07-28", "2025-11-25"} {
+		if !strings.Contains(agents, want) {
+			t.Errorf("AGENTS.md lacks %q", want)
+		}
+	}
+}
