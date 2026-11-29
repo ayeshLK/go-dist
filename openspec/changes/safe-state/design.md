@@ -18,24 +18,30 @@ Scratch entries are named `<kind>-<pid>-<random>`: `download-`, `extract-`, and 
 
 ### Signals cancel through a context
 
-`main` installs a handler for SIGINT and SIGTERM that cancels a context and records which signal arrived. The store carries that context: the archive request is built with it (so the body read stops), the extraction loop checks it between entries, and lock waiting checks it. The command then returns an error, so the existing `defer` cleanup runs. `main` prints `go-dist: interrupted` and exits 130 for SIGINT and 143 for SIGTERM. A second signal exits immediately without waiting for cleanup.
+`main` installs a handler for SIGINT and SIGTERM that cancels a context and records which signal arrived. The store carries that context: the archive request is built with it (so the body read stops), the extraction loop checks it between entries, and lock waiting checks it. The command then returns an error, so the existing `defer` cleanup runs. `main` prints `go-dist: interrupted` and exits 130 for SIGINT and 143 for SIGTERM. A second signal exits immediately without waiting for cleanup. The signal source is injectable (a channel passed to the handler) so tests never signal the real process.
+
+**Cancellation stops at the commit point.** The context is honored while staging (download, extraction) and while waiting for the lock. Once the lock is held the critical section (rename into `versions/`, activation, link changes) ignores the context and runs to completion, so the command reports its real outcome. If a signal arrived meanwhile, the command prints what finished and then exits with the signal's code, instead of reporting `interrupted` for work that completed or leaving a half-applied state.
+
+**`uninstall`'s final delete is abandoned, not awaited.** `RemoveAll` is not context-aware, so the delete checks the context between top-level entries (and abandons the remainder when cancelled). The leftover already lives in `tmp/removed-*`, so the command says it left it for the next go-dist command to remove, and the sweep removes it. This keeps the first Ctrl-C responsive.
 
 ### The sweep removes only what is provably stale
 
 Run at the start of `install`, `uninstall`, and project-mode `install`, before anything else, best effort (errors are ignored). Two rules, applied to different entries so that a live command's files can never be removed:
 
-- An entry named with a pid (everything under `<root>/tmp/`) is stale **only** when that pid no longer exists (`kill(pid, 0)` returns `ESRCH`; `EPERM` counts as alive). Age is never used for these, so a clock that jumps forward cannot make a running command's files look old. A reused pid can only make the sweep skip a stale entry, which the next run with a different pid state removes.
+- An entry named with a pid (everything under `<root>/tmp/`) is stale **only** when that pid no longer exists (`kill(pid, 0)` returns `ESRCH`; `EPERM` counts as alive). Age is never used for these, so a clock that jumps forward cannot make a running command's files look old. A reused pid can only make the sweep skip a stale entry, which the next run with a different pid state removes. `kill(pid, 0)` also treats a zombie as alive and cannot see processes in another PID namespace (containers sharing a config directory); both only make the sweep skip an entry, which is the safe direction.
 - Legacy leftovers from earlier builds (`<root>/download-*`, `versions/.install-*`, `versions/.uninstall-*`) carry no pid, so they are removed when their modification time is more than 24 hours old.
 
 The sweep takes no lock: it removes entries owned by dead processes or by nobody, and removal tolerates an entry that is already gone.
 
 ### An advisory lock around short critical sections
 
-`<root>/lock` is created on demand and locked with `flock(LOCK_EX)` through `syscall`, which exists on both supported platforms and needs no dependency. The kernel releases it if the holder dies, so it cannot go stale. It is acquired by polling `LOCK_NB` every 100 ms rather than blocking, so waiting can honor the context and the timeout.
+`<root>/lock` is created on demand (mode `0600`; `<root>/tmp/` is `0700`) by opening it with `os.OpenFile` and calling `syscall.Flock` on its descriptor. `os.OpenFile` sets close-on-exec, so the descriptor is never inherited by child processes (project mode runs `go env GOVERSION`); an inherited descriptor would keep the lock held after the parent exits, so the file must not be opened with a raw `syscall.Open` lacking `O_CLOEXEC`. `syscall` exists on both supported platforms and needs no dependency. The kernel releases it if the holder dies, so it cannot go stale. It is acquired by polling `LOCK_NB` every 100 ms rather than blocking, so waiting can honor the context and the timeout.
 
 - After 2 seconds of waiting it prints `waiting for another go-dist command…`.
 - After 60 seconds it fails: `timed out after 60s waiting for another go-dist command (lock <path>)`.
 - A cancelled context stops the wait.
+
+**The lock is taken once per command, by the outermost step.** `flock` conflicts between two separately opened descriptors even within one process, so a nested acquire would wait on itself until the 60-second timeout. Internal steps that today call each other (`install` activating through `use`, `uninstall` activating its fallback through `use`, `ensureVersionedCommand`, link and removal helpers) therefore run in a "lock already held" form (unexported `...Locked` variants or a store-level held-lock handle) and never acquire it. Only the command entry points acquire it.
 
 What takes the lock, and only for the stated step:
 

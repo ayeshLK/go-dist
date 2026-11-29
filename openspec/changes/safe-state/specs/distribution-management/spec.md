@@ -60,6 +60,16 @@ The CLI SHALL leave no scratch files behind when a command is interrupted, SHALL
 - **WHEN** the process receives an interrupt signal
 - **THEN** the command stops waiting and exits without changing anything
 
+#### Scenario: A signal during the commit step
+- **GIVEN** a command has begun applying a change to the installed state
+- **WHEN** the process receives an interrupt or termination signal
+- **THEN** the command finishes applying the change, reports what was done, and exits with the status for that signal, leaving the installed state consistent
+
+#### Scenario: A signal during the final delete of an uninstall
+- **GIVEN** `go-dist uninstall` has removed the version from use and is deleting its files
+- **WHEN** the process receives an interrupt or termination signal
+- **THEN** the command stops deleting promptly, says the remaining files will be removed by a later go-dist command, and the version stays uninstalled
+
 #### Scenario: Read-only commands never wait
 - **GIVEN** another go-dist command is changing the installed state
 - **WHEN** a user runs `go-dist list` or `go-dist version`
