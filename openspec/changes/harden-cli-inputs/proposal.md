@@ -4,7 +4,7 @@ Review findings on issue #64 show the CLI treats its arguments inconsistently. `
 
 ## What Changes
 
-- One version parser, used by `install`, `use`, and `uninstall`: it accepts an optional `go` prefix and surrounding whitespace, accepts exactly the shapes of real Go versions (including prereleases), and rejects everything else as an invalid version before any network or filesystem access. For Go 1.21 and later a version without a patch component gets a hint to use a full version and to run `go-dist list`.
+- One version parser, used by `install`, `use`, and `uninstall`: it accepts an optional `go` prefix and surrounding whitespace, accepts exactly the shapes of real Go versions (major and minor, optional patch, optional prerelease, each number bounded), and rejects everything else as an invalid version before any network or filesystem access. For Go 1.21 and later a version with neither a patch nor a prerelease gets a hint to use a full version and to run `go-dist list`.
 - `install`, `use`, and `uninstall` report the cleaned version (`1.25.0`), whichever way it was typed.
 - Every command validates its arguments before it creates the go-dist home, so `install --bogus` and `install a b` create nothing.
 - Fix four small review items at the same time: the duplicated "The verified download stays installed" comment in `store.go`, the redundant `err == context.Canceled` test in `main.go`, the deprecated `tar.TypeRegA` in `extract.go`, and CI running every check twice on pull request branches (restrict `push` to `master`).

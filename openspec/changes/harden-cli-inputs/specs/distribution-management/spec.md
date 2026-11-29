@@ -1,7 +1,11 @@
 ## ADDED Requirements
 
 ### Requirement: Version arguments are validated the same way by every command
-`go-dist install`, `go-dist use`, and `go-dist uninstall` SHALL accept a version with or without a leading `go` and surrounding whitespace, accept only the forms Go releases use (a major and a minor, an optional patch, and an optional `alpha`, `beta`, or `rc` prerelease with a number, each number of at most six digits), and reject anything else with an invalid-version error before any network or filesystem access. For Go 1.21 and later, a version with neither a patch nor a prerelease SHALL be rejected with a hint to give a full version and to run `go-dist list`.
+`go-dist install`, `go-dist use`, and `go-dist uninstall` SHALL validate a version the same way: with or without a leading `go` and surrounding whitespace, only the forms Go releases use are accepted, and anything else is rejected as an invalid version before any network or filesystem access. For Go 1.21 and later, a version with neither a patch nor a prerelease SHALL be rejected with a hint to give a full version and to run `go-dist list`.
+
+#### Scenario: The accepted forms
+- **WHEN** a user gives a version with a major and a minor, an optional patch, and an optional `alpha`, `beta`, or `rc` prerelease with a number, each number of at most six digits
+- **THEN** the version is accepted, whether or not it exists as a release
 
 #### Scenario: A prefix and spaces are accepted
 - **WHEN** a user runs `go-dist use go1.25.0` or `go-dist uninstall " 1.25.0"`

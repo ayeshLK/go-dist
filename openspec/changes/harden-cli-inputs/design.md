@@ -10,19 +10,19 @@ See proposal.md. Three things decide today whether a version argument is accepta
 
 **Non-Goals:**
 - Accepting new version syntaxes (`1.26` as "latest 1.26.x", `go1.26`-style aliases). That is a separate feature (issue #12).
-- Changing how project toolchain lines are parsed; `project.go` keeps using the same regular expression.
+- Changing what project toolchain lines mean; `project.go` keeps one shared pattern, tightened only as described below.
 
 ## Decisions
 
 ### `parseVersion` replaces `cleanVersion`
 
-A new `parseVersion(s string) (string, error)` trims whitespace, removes one leading `go`, and requires the result to match the existing `goVersionRE` (the same shape `parseGoVersionOrdered` already enforces), returning the cleaned string. `cleanVersion` and the leading-dot special case in `uninstall` are deleted, so there is one source of truth and a hidden or path-like name cannot pass. The regular expression is the safer choice over the old blacklist because it allows only what real versions look like.
+A new `parseVersion(s string) (string, error)` trims whitespace, removes one leading `go`, and requires the result to match the shared version pattern and to carry a minor (so `1` and `1rc1` are rejected), returning the cleaned string. The shared pattern in `project.go` is tightened in the same change: every number is bounded to six digits (so a 5,000-digit argument is invalid instead of reaching the file system as an over-long name, and the `strconv.Atoi` range error `parseGoVersionOrdered` ignores can no longer occur), and a patch may be combined with a prerelease, because the release list contains `go1.9.2rc2`, which the old pattern rejects. `list`, `install`, and project parsing share the same pattern, so they benefit too. `cleanVersion` and the leading-dot special case in `uninstall` are deleted, so there is one source of truth and a hidden or path-like name cannot pass. The regular expression is the safer choice over the old blacklist because it allows only what real versions look like.
 
 Alternative: keep `cleanVersion` and add the dot check everywhere. Rejected: it leaves two rules and keeps `install .hidden` reaching the network on any name the blacklist forgets.
 
 ### The hint for a missing patch component
 
-From Go 1.21 on, a release always has a patch (`1.21.0`), so `1.26` can never be downloaded. `parseVersion` itself stays purely syntactic; `install` and `use` ask a small helper whether the parsed version is a 1.21-or-later version with no patch and, if so, return the hint error. Versions before 1.21 (`1.20`) are real releases and pass through. The hint says what to type, not what the newest patch is, because that needs the network.
+From Go 1.21 on, a release always has a patch (`1.21.0`), so `1.26` can never be downloaded. `parseVersion` itself stays purely syntactic; `install` and `use` ask a small helper whether the parsed version is a 1.21-or-later version with no patch and no prerelease and, if so, return the hint error. Release candidates such as `1.27rc1` have no patch and are real releases, and versions before 1.21 (`1.20`) are real releases, so both pass through. The hint says what to type, not what the newest patch is, because that needs the network.
 
 ### Validate before creating
 
@@ -41,7 +41,8 @@ From Go 1.21 on, a release always has a patch (`1.21.0`), so `1.26` can never be
 
 ## Risks / Trade-offs
 
-- [A stricter parser rejects an input that used to work] → Only syntactically impossible versions were ever accepted by accident (they failed later at the network or at "not installed"). Existing tests for valid and prerelease versions pin the accepted forms.
+- [A stricter parser rejects an input that used to work] → Inputs the old checks let through (`1`, `1rc1`, `.hidden`, over-long numbers) failed later at the network or the file system. On the official release list the one real release the old pattern rejected, `go1.9.2rc2`, is accepted by the tightened pattern, so it can still be installed, selected, and uninstalled. Tests pin the accepted forms, including that release.
+- [`use` and `uninstall` act on names that exist on disk, which the release grammar might not cover] → Every name on the official release list matches the pattern; a test checks a table of real historical names (`1.0`, `1.9.2rc2`, `1.20rc3`, `1.21.0`, `1.27rc1`).
 - [Restricting `push` to `master` stops CI on a branch with no pull request] → Intended; a pull request is the review path, and release branches open pull requests too.
 
 ## Migration Plan
