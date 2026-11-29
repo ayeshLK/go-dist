@@ -23,8 +23,8 @@ import (
 )
 
 // installedNames returns the managed versions: directories under versions/ that
-// are not dot-prefixed (interrupted installs leave .install-* staging
-// directories) and that contain bin/go. They are ordered newest first by Go's
+// are not dot-prefixed (installs from earlier builds could leave .install-*
+// staging directories there) and that contain bin/go. They are ordered newest first by Go's
 // version ordering; names that are not Go versions come last, alphabetically.
 func (s *store) installedNames() ([]string, error) {
 	entries, err := os.ReadDir(s.versions)

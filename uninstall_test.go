@@ -19,7 +19,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 )
@@ -78,6 +77,15 @@ func installedStore(t *testing.T, defaultVersion string, names ...string) *store
 		os.Remove(filepath.Join(s.bin, "go"))
 	}
 	return s
+}
+
+// unlockLeftovers makes any read-only directory inside tmp/removed-* writable
+// so it can be deleted.
+func unlockLeftovers(s *store) {
+	locked, _ := filepath.Glob(filepath.Join(s.tmpPath(), "removed-*", "locked"))
+	for _, l := range locked {
+		os.Chmod(l, 0755)
+	}
 }
 
 func exists(path string) bool {
@@ -199,14 +207,13 @@ func TestUninstallReportsTheLeftoverWhenDeletingFails(t *testing.T) {
 	if err := os.Chmod(locked, 0555); err != nil {
 		t.Fatal(err)
 	}
-	hidden := filepath.Join(s.versions, ".uninstall-1.25.0-"+strconv.Itoa(os.Getpid()), "locked")
-	t.Cleanup(func() { os.Chmod(hidden, 0755); os.Chmod(locked, 0755) })
+	t.Cleanup(func() { unlockLeftovers(s); os.Chmod(locked, 0755) })
 
 	res, err := s.uninstall("1.25.0")
 	if err == nil {
 		t.Fatal("expected a delete failure")
 	}
-	for _, want := range []string{"Go 1.25.0 was uninstalled", ".uninstall-1.25.0-", "safe to delete"} {
+	for _, want := range []string{"Go 1.25.0 was uninstalled", filepath.Join(s.tmpPath(), "removed-1.25.0-"), "safe to delete", "a later go-dist command removes it automatically"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error %q lacks %q", err, want)
 		}
@@ -214,12 +221,26 @@ func TestUninstallReportsTheLeftoverWhenDeletingFails(t *testing.T) {
 	if !res.Removed {
 		t.Fatalf("the version is no longer installed even though cleanup failed: %+v", res)
 	}
-	// The default is valid, the removed version is not listed, and the leftover is hidden.
+	// The default is valid, the removed version is not listed, and the leftover
+	// is in tmp/, not versions/.
 	if names, _ := s.installedNames(); len(names) != 1 || names[0] != "1.26.2" {
 		t.Fatalf("installed = %v", names)
 	}
 	if s.active() != "1.26.2" || !s.isInstalled("1.26.2") || exists(filepath.Join(s.bin, "go1.25.0")) {
 		t.Fatal("state is not valid")
+	}
+	if left, _ := filepath.Glob(filepath.Join(s.tmpPath(), "removed-1.25.0-*")); len(left) != 1 {
+		t.Fatalf("leftover in tmp/ = %v", left)
+	}
+	if entries, _ := os.ReadDir(s.versions); len(entries) != 1 {
+		t.Fatalf("versions/ holds more than the default: %v", entries)
+	}
+	// Once the failure is gone and the owner is dead, the next sweep removes it.
+	unlockLeftovers(s)
+	s.pidAlive = func(int) bool { return false }
+	s.sweep()
+	if left, _ := filepath.Glob(filepath.Join(s.tmpPath(), "removed-*")); len(left) != 0 {
+		t.Fatalf("leftover not swept: %v", left)
 	}
 }
 
@@ -501,10 +522,9 @@ func TestUninstallCommandReportsRemovalEvenWhenDeletingTheFilesFails(t *testing.
 	if err := os.Chmod(locked, 0555); err != nil {
 		t.Fatal(err)
 	}
-	hidden := filepath.Join(s.versions, ".uninstall-1.27.4-"+strconv.Itoa(os.Getpid()), "locked")
-	t.Cleanup(func() { os.Chmod(hidden, 0755); os.Chmod(locked, 0755) })
+	t.Cleanup(func() { unlockLeftovers(s); os.Chmod(locked, 0755) })
 	out, _, err := runUninstall(t, s, "1.27.4")
-	if err == nil || !strings.Contains(err.Error(), "safe to delete") || !strings.Contains(err.Error(), ".uninstall-1.27.4-") {
+	if err == nil || !strings.Contains(err.Error(), "safe to delete") || !strings.Contains(err.Error(), filepath.Join(s.tmpPath(), "removed-1.27.4-")) {
 		t.Fatalf("err = %v", err)
 	}
 	// The user is still told the version is gone and what the default is now.

@@ -188,9 +188,23 @@ No managed Go distributions remain; no default is set
 A few details:
 
 - The new default is switched on **before** the old version is deleted, so `go` is never left pointing at nothing, and if the switch fails nothing is removed.
-- The files are renamed to a hidden `.uninstall-*` directory before they are deleted, so an interrupted removal never leaves a half-deleted toolchain that looks installed. If deleting fails, the error names the leftover directory; it is safe to delete by hand.
+- The files are renamed into `tmp/removed-*` in the config directory before they are deleted, so an interrupted removal never leaves a half-deleted toolchain that looks installed. If deleting fails, the error names the leftover directory; it is safe to delete by hand, and a later `go-dist` command removes it automatically anyway.
 - A directory under `versions/` that has no toolchain in it is an incomplete installation; `uninstall` removes it and says so.
 - If a project's `go.mod` still needs the version you removed, Go downloads it into its own module cache, or fails under `GOTOOLCHAIN=path`, until you run `go-dist install` in the project.
+
+## Interrupting and running commands together
+
+Pressing Ctrl-C (or sending `SIGTERM`) during `go-dist install` stops the download or extraction, removes everything it had written, and prints:
+
+```text
+go-dist: interrupted
+```
+
+The exit status is 130 for Ctrl-C and 143 for `SIGTERM`. A second signal exits at once without waiting for cleanup. If the signal arrives after a change has started being applied (the new version is already moved into place or the default is already switching), `go-dist` finishes that short step so nothing is left half-done, says what it did, and then exits with the signal's status. An interrupted `go-dist uninstall` stops deleting files at once; the version is already uninstalled, and the rest of its files are removed by the next `go-dist` command.
+
+All scratch files (downloads, extractions, files being deleted) live under `tmp/` in the config directory, never under `versions/`. Whenever you run `go-dist install` or `go-dist uninstall`, it first removes scratch left by a command that was killed, such as after `kill -9` or a power cut: an entry is removed only when the process that made it no longer exists, and leftovers from older builds are removed when more than a day old. An error that names a leftover directory is safe to delete by hand, but you never have to.
+
+Commands that change the installed state (`install`, `use`, `uninstall`) take turns by locking the file `lock` in the config directory, for only the short step that changes things; downloads run in parallel. If another `go-dist` command holds it for more than two seconds, you see `waiting for another go-dist command…`; after 60 seconds the command gives up with an error naming the lock file. Ctrl-C stops the wait. A killed command never leaves the lock held. `go-dist list` and `go-dist version` never wait. If two `go-dist install` commands race to install the same version, both succeed: one installs it and the other reports it as already installed.
 
 ## Version
 
