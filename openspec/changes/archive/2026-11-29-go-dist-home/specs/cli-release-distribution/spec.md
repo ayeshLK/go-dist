@@ -7,7 +7,7 @@ The uninstaller SHALL remove only the installed `go-dist` executable, unless the
 
 #### Scenario: Uninstall
 - **WHEN** a user runs the uninstaller
-- **THEN** the executable is removed and managed Go distributions and configuration remain
+- **THEN** the executable is removed and the go-dist home with its managed Go distributions remains
 
 #### Scenario: Not installed
 - **WHEN** the uninstaller runs and no `go-dist` executable is installed
