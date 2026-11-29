@@ -65,14 +65,17 @@ func (s *store) cancelled(err error) error {
 	return err
 }
 
-// newStoreContext returns the store for the user's config directory, whose
-// long-running steps stop when ctx is cancelled.
+// newStoreContext returns the store for the go-dist home, whose long-running
+// steps stop when ctx is cancelled.
 func newStoreContext(ctx context.Context, notice io.Writer) (*store, error) {
-	base, err := os.UserConfigDir()
+	root, err := goDistHome()
 	if err != nil {
 		return nil, err
 	}
-	root := filepath.Join(base, "go-dist")
+	// The marker is written first, before newStoreAt creates anything else.
+	if err := openHome(root); err != nil {
+		return nil, err
+	}
 	s, err := newStoreAt(root)
 	if err != nil {
 		return nil, err

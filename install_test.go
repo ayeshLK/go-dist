@@ -455,7 +455,7 @@ func TestInstallCommandLatestKeywordIsCaseSensitive(t *testing.T) {
 func TestUseLatestIsNotSelectable(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	t.Setenv("XDG_CONFIG_HOME", home+"/config")
+	t.Setenv("GODIST_HOME", "") // an empty value counts as unset
 	var out, errOut bytes.Buffer
 	err := run([]string{"use", "latest"}, &out, &errOut, "/usr/bin")
 	if err == nil || !strings.Contains(err.Error(), "latest") || !strings.Contains(err.Error(), "not installed") {
@@ -872,7 +872,7 @@ func TestProjectInstallUnavailableVersionChangesNothing(t *testing.T) {
 func TestInstallRejectsTooManyArguments(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	t.Setenv("XDG_CONFIG_HOME", home+"/config")
+	t.Setenv("GODIST_HOME", "") // an empty value counts as unset
 	var out, errOut bytes.Buffer
 	err := run([]string{"install", "1.2.3", "1.2.4"}, &out, &errOut, "/usr/bin")
 	if err == nil || !strings.Contains(err.Error(), "usage: go-dist install") {

@@ -542,7 +542,7 @@ func TestParseListArgs(t *testing.T) {
 func TestRunListOffline(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	t.Setenv("XDG_CONFIG_HOME", home+"/config")
+	t.Setenv("GODIST_HOME", "") // an empty value counts as unset
 	var out, errOut bytes.Buffer
 	if err := run([]string{"list", "--offline"}, &out, &errOut, "/usr/bin"); err != nil {
 		t.Fatal(err)
@@ -555,7 +555,7 @@ func TestRunListOffline(t *testing.T) {
 func TestRunListUsageErrorCreatesNothing(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	t.Setenv("XDG_CONFIG_HOME", home+"/config")
+	t.Setenv("GODIST_HOME", "") // an empty value counts as unset
 	var out, errOut bytes.Buffer
 	err := run([]string{"list", "extra"}, &out, &errOut, "/usr/bin")
 	if err == nil || err.Error() != "usage: go-dist list [--offline]" {
