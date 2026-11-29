@@ -5,7 +5,7 @@ Review finding 5 of issue #64: `project.go` reimplements Go's startup toolchain 
 ## What Changes
 
 - Add a conformance test that writes fixture `go.mod` and `go.work` files, runs the real `go` over each with `GOTOOLCHAIN=path`, and compares the toolchain it asks for (or the absence of a switch) with what go-dist's selection logic returns for the same fixture. Fixtures are built relative to the running Go's version so they always require something newer.
-- Run it in CI on every platform that has a real `go`, which is every job that already sets up Go, and fail the build on any disagreement. Locally it runs with `go test` whenever a `go` of 1.21 or later is on `PATH`.
+- Run it in the CI jobs that track the current Go (`check`, `race`, and the release-scripts jobs, all on `GO_VERSION`), and fail the build on any disagreement. The `min-go` job, which verifies the build on the oldest supported Go, skips it. Locally it runs with `go test` whenever a `go` of 1.21 or later is on `PATH`.
 - No change to go-dist's behavior; a disagreement the test finds is fixed as its own change.
 
 ## Capabilities
