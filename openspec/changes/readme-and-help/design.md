@@ -42,7 +42,7 @@ Nothing user-visible is lost: whatever a user needs in order to act is either in
 
 ### The README never states more than help does
 
-A test reads the README, extracts the commands in its fenced quick start and the `GODIST_*` names it mentions, and checks them against the help table. It does not parse prose; the README keeps the commands in code fences and the variable names in code spans so that this is reliable. The test fails when the README names a command or variable the CLI does not document.
+A test reads the README, extracts the commands in its fenced quick start and the `GODIST_*` names it mentions, and checks the commands against the help table and the names against the top-level help or, for the installer and uninstaller variables (`GODIST_PROFILE`, `GODIST_PURGE`, and so on), the scripts that document them. It does not parse prose; the README keeps the commands in code fences and the variable names in code spans so that this is reliable. The test fails when the README names a command or variable the CLI does not document.
 
 ### Hook and structure of the README
 

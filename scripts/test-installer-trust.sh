@@ -93,7 +93,7 @@ identity='^https://github\.com/ayeshLK/go-dist/\.github/workflows/release\.yml@r
 grep -qF -- "--certificate-identity-regexp $identity " "$STUB_LOG" || fail "identity not pinned"
 # The same identity must appear everywhere users or CI rely on it.
 grep -qF "$identity" "$repo/.github/workflows/release.yml" || fail "release workflow identity drifted"
-grep -qF "$identity" "$repo/README.md" || fail "README identity drifted"
+grep -qF "$identity" "$repo/SECURITY.md" || fail "SECURITY.md identity drifted"
 grep -q -- "--certificate-oidc-issuer https://token.actions.githubusercontent.com" "$STUB_LOG" || fail "issuer not pinned"
 [[ -z "$(find "$dir" -name '.go-dist.new.*')" ]] || fail "staged file left behind"
 

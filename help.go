@@ -41,8 +41,9 @@ Notes:
     links that escape it) is rejected as a whole and nothing is installed.
   - GOTOOLCHAIN=local or GOTOOLCHAIN set to a go version stops Go from
     switching toolchains; go-dist says so when that affects the project.
-  - Run it as often as you like from different terminals; commands wait for one
-    another instead of corrupting the state.
+  - Ctrl-C stops the download, removes what it had written, and exits with
+    status 130. Run it as often as you like from different terminals; commands
+    wait for one another instead of corrupting the state.
 
 Example:
   go-dist install 1.26.2
