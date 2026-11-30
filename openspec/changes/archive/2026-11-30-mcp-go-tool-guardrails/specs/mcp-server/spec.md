@@ -24,7 +24,7 @@
 - **THEN** the call is rejected as an unknown tool, nothing runs, and the default is unchanged
 
 ### Requirement: Run go under a chosen version
-`go_dist_go`, when enabled, SHALL run the `go` binary of the given installed version directly, without a shell, with the given arguments once they have been accepted, in the given absolute directory inside the execution root (default: the root), with that version's `bin` first on `PATH`, `GOROOT` set to it, and `GOTOOLCHAIN=local`. It SHALL give the command no standard input, capture standard output and standard error separately, and return the exit status, whether output was truncated, and whether it timed out. It SHALL NOT install a missing version.
+`go_dist_go`, when enabled, SHALL run the `go` binary of the given installed version directly, without a shell, with the accepted arguments, in the given absolute directory inside the execution root (default: the root), with that version's `bin` first on `PATH`, `GOROOT` set to it, and `GOTOOLCHAIN=local`. It SHALL give the command no standard input, return its output, exit status, truncation, and timeout, and SHALL NOT install a missing version.
 
 #### Scenario: Running a go command
 - **GIVEN** Go 1.25.0 is installed and the server was started with `--enable go`
