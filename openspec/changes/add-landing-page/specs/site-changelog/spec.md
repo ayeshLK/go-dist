@@ -47,11 +47,19 @@ Each release SHALL link to its comparison view on GitHub, and each entry SHALL k
 - **THEN** the page shows the entry with the same link
 
 ### Requirement: Entry text rendering
-Entry text SHALL be shown as escaped plain text, except that inline code in backticks SHALL appear as code and pull request references SHALL appear as links to the pull request.
+Entry text SHALL be shown as escaped plain text, except that inline code in backticks SHALL appear as code, a bold scope marker such as `**mcp:**` SHALL appear as bold text, and pull request references SHALL appear as links to the pull request.
 
 #### Scenario: Inline code
 - **WHEN** an entry in `CHANGELOG.md` contains `--json` in backticks
 - **THEN** the page shows --json as code, without the backticks
+
+#### Scenario: Scope marker
+- **WHEN** an entry in `CHANGELOG.md` begins with `**mcp:**`
+- **THEN** the page shows mcp: as bold text, without the asterisks
+
+#### Scenario: Unpaired marker
+- **WHEN** an entry contains a `**` or a backtick with no partner
+- **THEN** the page shows it as literal text
 
 #### Scenario: Pull request link
 - **WHEN** an entry carries a pull request link such as `([#64](https://github.com/ayeshLK/go-dist/pull/64))`

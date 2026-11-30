@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; base-uri 'none'; form-action 'none'">
+<title>go-dist · A version manager for Go distributions</title>
+<meta name="description" content="go-dist installs official Go releases in a directory you own and lets you, your scripts, and your agents run any of them.">
+<meta name="color-scheme" content="dark light">
+<link rel="canonical" href="https://ayeshlk.github.io/go-dist/">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/site.css">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="go-dist">
+<meta property="og:title" content="go-dist · A version manager for Go distributions">
+<meta property="og:description" content="Install official Go releases in a directory you own, and run any of them from your terminal, your scripts, or your agents.">
+<meta property="og:url" content="https://ayeshlk.github.io/go-dist/">
+<meta property="og:image" content="https://ayeshlk.github.io/go-dist/assets/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<script src="assets/site.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="site-header">
+  <nav class="nav" aria-label="Primary">
+    <a class="brand" href="./">go-dist</a>
+    <ul>
+      <li><a href="./" aria-current="page">Home</a></li>
+      <li><a href="changelog/">Changelog</a></li>
+      <li><a href="https://github.com/ayeshLK/go-dist#readme">Docs</a></li>
+      <li><a href="https://github.com/ayeshLK/go-dist">GitHub</a></li>
+    </ul>
+  </nav>
+</header>
+
+<main id="main">
+
+<section class="hero" id="top" aria-labelledby="hero-title">
+  <div class="wrap">
+    <p class="eyebrow">go-dist</p>
+    <h1 id="hero-title">Manage your Go distributions, whether you are a human or an agent.</h1>
+    <p class="sub">Install official Go releases without <code>sudo</code>, and run any command under any of them.</p>
+
+    <div class="doors">
+      <a class="door" href="#for-developers">
+        <span class="door-label">For you</span>
+        <span class="door-cmd">go-dist use 1.25.0</span>
+        <span class="door-text">Pick the Go your terminal runs, per machine or per project.</span>
+      </a>
+      <a class="door" href="#for-agents">
+        <span class="door-label">For your agents</span>
+        <span class="door-cmd">go-dist exec 1.25.0 -- go test ./...</span>
+        <span class="door-text">Run one command under one version, with the default and your shell untouched.</span>
+      </a>
+    </div>
+
+    <p class="install-intro">Run this to install go-dist:</p>
+    <div class="cmd"><pre><code>curl -fsSL https://github.com/ayeshLK/go-dist/releases/latest/download/install.sh | bash</code></pre></div>
+    <p class="lede">Linux and macOS, amd64 and arm64. Needs <code>bash</code>, <code>curl</code>, and <code>cosign</code>. It adds one block to your shell startup file; set <code>GODIST_NO_MODIFY_PROFILE=1</code> to skip that. What the installer does, and how to update or uninstall, is in the <a href="https://github.com/ayeshLK/go-dist#install">README</a>.</p>
+  </div>
+</section>
+
+<section id="problem" aria-labelledby="problem-title">
+  <div class="wrap">
+    <h2 id="problem-title">One machine, several Go versions</h2>
+    <div class="problem">
+      <p><strong>Projects disagree.</strong> One repository needs Go 1.25, the next wants 1.26. The <code>go</code> and <code>toolchain</code> lines in <code>go.mod</code> say which, and someone has to install it.</p>
+      <p><strong>A terminal runs one Go.</strong> Whatever <code>go</code> is first on <code>PATH</code> is the one every command in that terminal gets, until you change it.</p>
+      <p><strong>Agents don't read your profile.</strong> A script, a CI job, or an agent in a git worktree gets the <code>go</code> it finds, not the one you meant.</p>
+    </div>
+  </div>
+</section>
+
+<section id="for-developers" aria-labelledby="dev-title">
+  <div class="wrap">
+    <p class="eyebrow">For you</p>
+    <h2 id="dev-title">Install a release, switch with one command</h2>
+    <p class="lede">Official Go releases live in a directory you own. Install as many as you like and pick the one your terminal runs.</p>
+    <div class="split">
+      <figure class="term" data-transcript>
+        <figcaption class="term-title">terminal</figcaption>
+        <div class="term-wrap">
+<pre><code class="term-text"><span class="p">$</span> <span class="c">go-dist install 1.25.0</span>
+<span class="o">Installed Go 1.25.0 in ~/.go-dist/versions
+Using Go 1.25.0 as the machine-wide default (was 1.26.2)</span>
+<span class="p">$</span> <span class="c">go version</span>
+<span class="o">go version go1.25.0 darwin/arm64</span>
+<span class="p">$</span> <span class="c">go-dist use 1.26.2</span>
+<span class="o">Using Go 1.26.2 as the machine-wide default</span>
+<span class="p">$</span> 
+</code></pre>
+        </div>
+      </figure>
+      <ul class="points">
+        <li><strong>No <code>sudo</code>.</strong><span>Everything lives in <code>~/.go-dist</code>, and existing Go installations are left alone.</span></li>
+        <li><strong>Verified.</strong><span>Downloads are checked against the official SHA-256, and releases of go-dist itself are signed.</span></li>
+        <li><strong>Plays well with <code>go.mod</code>.</strong><span>Run <code>go-dist install</code> inside a project to install the toolchain its <code>go</code> and <code>toolchain</code> lines ask for, without changing your default.</span></li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section id="for-agents" aria-labelledby="agents-title">
+  <div class="wrap">
+    <p class="eyebrow">For your agents</p>
+    <h2 id="agents-title">Any version for one command, state as JSON, tools over MCP</h2>
+    <p class="lede">Built for scripts, CI jobs, and AI agents that don't read a shell profile. <code>exec</code> changes no default and no shell, so several agents or git worktrees can use different versions at once. Distinct exit statuses and schema-versioned JSON keep results predictable; the <a href="https://github.com/ayeshLK/go-dist/blob/master/AGENTS.md#exit-statuses">agent reference</a> has the details.</p>
+    <div class="split">
+      <figure class="term" data-transcript>
+        <figcaption class="term-title">agent shell</figcaption>
+        <div class="term-wrap">
+<pre><code class="term-text"><span class="p">$</span> <span class="c">go-dist exec 1.25.0 -- go test ./...</span>
+<span class="o">ok  	example.com/app	0.412s</span>
+<span class="p">$</span> <span class="c">go-dist exec 1.26.2 -- go version</span>
+<span class="o">go version go1.26.2 darwin/arm64</span>
+<span class="p">$</span> <span class="c">go-dist status --for exec --json</span>
+<span class="o">{
+  "schema": 1,
+  "ok": true,
+  "default": "1.26.2",
+  ...
+  "project": {
+    "requires": "1.25.0",
+    "installed": true,
+    "fix": null
+  }
+}</span>
+<span class="p">$</span> 
+</code></pre>
+        </div>
+      </figure>
+      <div>
+        <h3>Over MCP, with no network port</h3>
+        <p>Point an MCP client at <code>go-dist mcp</code>. It serves tools over standard input and output, including status, list, and install. The <a href="https://github.com/ayeshLK/go-dist#for-agents">README</a> and the <a href="https://github.com/ayeshLK/go-dist/blob/master/AGENTS.md">agent reference</a> cover the rest.</p>
+        <div class="cmd plain"><pre><code>{
+  "mcpServers": {
+    "go-dist": { "command": "go-dist", "args": ["mcp"] }
+  }
+}</code></pre></div>
+        <div class="table-scroll">
+          <table>
+            <thead><tr><th>Tool</th><th>What it does</th></tr></thead>
+            <tbody>
+              <tr><td><code>go_dist_status</code></td><td>Read-only report, like <code>status --json</code></td></tr>
+              <tr><td><code>go_dist_list</code></td><td>Installed versions and available releases</td></tr>
+              <tr><td><code>go_dist_install</code></td><td>Installs a version, default unchanged</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="trust" aria-labelledby="trust-title">
+  <div class="wrap">
+    <h2 id="trust-title">What you are trusting</h2>
+    <div class="trust">
+      <div>
+        <h3>Checked downloads</h3>
+        <p>Every Go release is verified against the official SHA-256 before it is installed.</p>
+      </div>
+      <div>
+        <h3>Signed releases</h3>
+        <p>Releases of go-dist carry keyless Cosign signatures, and are published from a merged release pull request after the maintainer approves publication. <a href="https://github.com/ayeshLK/go-dist/blob/master/SECURITY.md">SECURITY.md</a> says exactly what is checked, and what is a process control rather than an enforced one.</p>
+      </div>
+      <div>
+        <h3>Your directory, your Go</h3>
+        <p>Versions live in a directory you own, and existing Go installations are left alone.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<footer class="site-footer">
+  <div class="wrap">
+    <ul>
+      <li><a href="https://github.com/ayeshLK/go-dist">Repository</a></li>
+      <li><a href="changelog/">Changelog</a></li>
+      <li><a href="https://github.com/ayeshLK/go-dist/blob/master/docs/troubleshooting.md">Troubleshooting</a></li>
+      <li><a href="https://github.com/ayeshLK/go-dist/blob/master/AGENTS.md">Agent reference</a></li>
+      <li><a href="https://github.com/ayeshLK/go-dist/blob/master/LICENSE">License</a></li>
+    </ul>
+  </div>
+</footer>
+</body>
+</html>

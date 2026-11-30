@@ -7,11 +7,11 @@ Defines the public go-dist web page: what it tells a visitor, how it presents th
 ## ADDED Requirements
 
 ### Requirement: Home page structure
-The home page SHALL present these sections in this order: hero, problem, for developers, for agents, install, trust, footer.
+The home page SHALL present these sections in this order: hero, problem, for developers, for agents, trust, footer.
 
 #### Scenario: Visitor scrolls the home page
 - **WHEN** a visitor reads the home page from top to bottom
-- **THEN** the sections appear in the order hero, problem, for developers, for agents, install, trust, footer
+- **THEN** the sections appear in the order hero, problem, for developers, for agents, trust, footer
 
 #### Scenario: No social-proof wall
 - **WHEN** the home page is published
@@ -25,7 +25,7 @@ The hero heading SHALL read "Manage your Go distributions, whether you are a hum
 - **THEN** the hero heading reads "Manage your Go distributions, whether you are a human or an agent."
 
 #### Scenario: No blanket "nothing changes" claim
-- **WHEN** the hero or install section is read
+- **WHEN** the hero is read
 - **THEN** it does not claim that installing or using go-dist changes nothing on the machine
 
 ### Requirement: Two audiences from the first screen
@@ -44,11 +44,11 @@ The hero SHALL address developers and agents together, with one entry point for 
 - **THEN** both entry points are visible without scrolling
 
 ### Requirement: Demonstrated usage
-The "for developers" section SHALL show a terminal transcript that installs two Go versions, switches between them, and shows `go version` changing. The "for agents" section SHALL show `go-dist exec` and the MCP server configuration.
+The "for developers" section SHALL show a short terminal transcript of three commands: installing a Go version, checking it with `go version`, and switching to another installed version with `go-dist use`. The "for agents" section SHALL show `go-dist exec` and the MCP server configuration.
 
 #### Scenario: Developer transcript
 - **WHEN** a visitor views the "for developers" section
-- **THEN** it shows `go-dist install`, `go-dist use`, and the `go version` output for more than one Go version
+- **THEN** it shows `go-dist install`, `go version`, and `go-dist use`, in that order, each with its output, and the output is what the tool prints
 
 #### Scenario: Agent demonstration
 - **WHEN** a visitor views the "for agents" section
@@ -57,17 +57,32 @@ The "for developers" section SHALL show a terminal transcript that installs two 
 ### Requirement: Content matches the shipped tool
 Commands, flags, tool names, exit statuses, and install steps shown on the site SHALL match what the released go-dist does.
 
-#### Scenario: Install requirements stated
-- **WHEN** a visitor reads the install section
-- **THEN** it names `bash`, `curl`, and `cosign` as requirements and shows the install command from the README
+#### Scenario: Install block in the hero
+- **WHEN** a visitor reads the hero
+- **THEN** a line telling them to run it is followed by the install command from the README, and by the requirements: `bash`, `curl`, `cosign`, and the supported systems (Linux and macOS, amd64 and arm64)
 
-#### Scenario: Shell profile edit disclosed
-- **WHEN** a visitor reads the install section
-- **THEN** it states that the installer adds one marked block to the shell startup file and names `GODIST_NO_MODIFY_PROFILE=1` as the way to skip it
+#### Scenario: Shell profile edit disclosed in the hero
+- **WHEN** a visitor reads the hero's install block
+- **THEN** it states that the installer adds one block to the shell startup file and names `GODIST_NO_MODIFY_PROFILE=1` as the way to skip it
+
+#### Scenario: Installer details point to the README
+- **WHEN** a visitor wants to know what else the installer does, or how to update or uninstall
+- **THEN** the hero links to the README's install section, which also describes the startup file edit and `GODIST_NO_MODIFY_PROFILE=1`
 
 #### Scenario: Site claim contradicts the tool
 - **WHEN** a command, flag, or install step on the site no longer matches the released tool
 - **THEN** the check that guards site content fails before the site is deployed
+
+### Requirement: MCP tools that run code carry their warning
+The site SHALL NOT present an MCP tool that runs arbitrary code, such as `go_dist_go`, without saying that it does and that it should not be auto-approved. The site MAY leave such a tool to the README and the agent reference, which carry that warning.
+
+#### Scenario: Tool left to the README
+- **WHEN** the agents section lists the MCP tools
+- **THEN** it lists only tools that do not run arbitrary code, and says that the README and agent reference cover the rest
+
+#### Scenario: Tool listed on the page
+- **WHEN** the page names `go_dist_go`
+- **THEN** it also says that the tool runs arbitrary code and that it should not be auto-approved
 
 ### Requirement: Copyable commands
 Every command a visitor is expected to run SHALL have a control that copies exactly that command, and the command SHALL still be selectable as text if the control is unavailable.

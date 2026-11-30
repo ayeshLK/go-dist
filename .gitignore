@@ -25,3 +25,6 @@ coverage.html
 # Release build output
 /dist/
 /go-dist
+
+# Site build output
+/_site/
