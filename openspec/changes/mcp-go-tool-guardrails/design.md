@@ -12,13 +12,13 @@ Two facts shape the design:
 ## Goals / Non-Goals
 
 **Goals:**
-- A call to `go_dist_go` cannot choose a program to run other than the project's own code and tests, cannot fetch and run remote code, cannot change the Go environment or shared caches persistently, and cannot leave the execution root.
+- A call to `go_dist_go` cannot choose a program to run other than the project's own code and tests, cannot choose a module to fetch or a program to run, cannot change the Go environment or shared caches persistently, and cannot leave the execution root.
 - The limits live where the agent cannot change them.
 - A refusal is a readable tool error, so a well-behaved agent can correct itself.
 
 **Non-Goals:**
-- Stopping code the agent has written in the project from running through `test`.
-- Narrowing the allowed set (`--go-allow`), scrubbing the inherited environment, sandboxing the process, and any change to `go-dist exec`.
+- Stopping code the agent has written in the project from running through `test`, or limiting what that code can read.
+- Scrubbing the inherited environment (follow-up: a minimal pass-through with `--pass-env`), narrowing the allowed set (`--go-allow`), sandboxing the process, and any change to `go-dist exec`.
 
 ## Decisions
 
@@ -30,7 +30,7 @@ The check is a pure function so one table-driven test can pin every accepted and
 
 ### Each command has its own flags
 
-A table maps each allowed command (`mod` is keyed with its second word) to the flags it accepts, and which of them take a value. Both `-flag value` and `-flag=value` are accepted, and a single or double leading dash is accepted as Go does. A flag that is not in the command's table is refused, and so are the flags the spec names, even if a future table entry would include them: that list is a second, explicit refusal list that a test pins.
+A table maps each allowed command (`mod` is keyed with its second word) to the flags it accepts, and which of them take a value. Both `-flag value` and `-flag=value` are accepted, and a single or double leading dash is accepted as Go does. A flag that is not in the command's table is refused, and so are the flags the spec names, even if a future table entry would include them: that list is a second, explicit refusal list that a test pins. It includes every `-test.*` flag (`go test` hands unknown flags to the test binary, where `-test.coverprofile=/x` and `-test.outputdir` write anywhere) and the `--` terminator, after which flags are no longer parsed.
 
 Starting set (kept small on purpose; adding a flag is cheap, removing one is not):
 
@@ -40,17 +40,19 @@ Starting set (kept small on purpose; adding a flag is cheap, removing one is not
 | `build` | `-v`, `-race`, `-tags`, `-trimpath` |
 | `vet` | `-tags`, `-json` |
 | `list` | `-json`, `-m`, `-f`, `-tags`, `-deps`, `-test` |
-| `env` | `-json`, plus variable names as arguments (read only; `-w`, `-u`, `-changed` refused) |
+| `env` | no flags; only variable names from a fixed list (`GOVERSION`, `GOROOT`, `GOPATH`, `GOOS`, `GOARCH`, `GOMOD`, `GOWORK`, `GOTOOLCHAIN`, `GOCACHE`, `GOMODCACHE`). A bare `go env` and `-json` print every variable, including a `GOPROXY` URL that can carry a credential, so they are refused |
 | `fmt` | `-n`, `-x` |
 | `doc` | `-all`, `-short` |
-| `version`, `mod tidy`, `mod verify`, `mod graph` | none |
+| `version`, `mod verify`, `mod graph` | none |
 | `mod why` | `-m` |
 
 `list -f` takes a Go template that only reads fields, so it stays. The table in the code is the source of truth, and the spec states the categories, not each flag.
 
 ### Package arguments must be local patterns
 
-A positional argument for a command that takes packages is accepted only if it is `.` or starts with `./`, has no `..` element, no `@`, no URL scheme, and is not absolute. `env` takes variable names and `mod why` takes package paths, so each command declares which kind of positional argument it accepts.
+A positional argument for a command that takes packages is accepted only if it is `.` or starts with `./`, has no `..` element, no `@`, no URL scheme, and is not absolute. Its base directory (the argument without a trailing `/...`) must also exist and, with symbolic links resolved, lie inside the resolved execution root, so `./linkdir` pointing outside the root is refused. A symbolic link met while Go walks a `...` pattern is not followed by Go, so the base directory is the only place to check.
+
+Each command declares which kind of positional argument it accepts: packages (`build`, `vet`, `test`, `list`, `fmt`), variable names from the fixed list (`env`), and for `doc` and `mod why` a package or symbol reference: a standard-library or local package path, or a symbol such as `fmt.Println`, never an `@version` or a module path that is neither (`mod why` and `doc` can name standard-library packages, which are not local). `list -m` takes no argument. The kinds live in the same table as the flags.
 
 ### Opt-in through the existing mechanism
 
@@ -68,7 +70,7 @@ For every call, `dir` (or the root when omitted) goes through `requireDir`, then
 
 ### The guarantee is stated narrowly
 
-The tool description, README, agent reference, and help text say what is refused and what is not: the agent cannot choose what runs beyond the project's own code, and an agent that can write files can run code through `test`. The tool keeps its destructive and open-world annotations. The README guard test keeps requiring a `go_dist_go` warning, now worded around that guarantee.
+The tool description, README, agent reference, and help text say what is refused and what is not: the agent cannot choose what runs beyond the project's own code, that code inherits the server's whole environment including credentials, and an agent that can write files can run code through `test`. The tool keeps its destructive and open-world annotations. The README guard test keeps requiring a `go_dist_go` warning, now worded around that guarantee.
 
 ### Tests go through the real check
 
@@ -76,8 +78,9 @@ The test stub currently dispatches on `$1` with verbs that are not allowed (`exi
 
 ## Risks / Trade-offs
 
-- **An agent with file-write can run code through `test`** → Stated in the spec, tool description, and docs; the tool stays destructive-annotated so clients prompt. Sandboxing is the real fix and is a separate change.
-- **`go test` and `go build` run the project's dependencies' code** → Same as above; `get` and `mod download` are refused so an agent cannot add a dependency through this tool.
+- **An agent with file-write can run code through `test`, and that code reads the server's whole environment (tokens, cloud credentials, `SSH_AUTH_SOCK`)** → Stated in the spec, tool description, and docs, with the follow-up named: environment scrubbing with a minimal pass-through and a repeatable `--pass-env NAME`, and sandboxing. The tool stays destructive-annotated so clients prompt.
+- **`build` and `fmt` write inside the root** → `go build` of one `main` package writes an executable into the working directory (and can overwrite a file of that name), and `go fmt` rewrites sources. Both stay inside the root, which is within the stated model, and the tool description says so.
+- **`go test` and `go build` run the project's dependencies' code, fetching the modules the project's own `go.mod` already names** → An agent cannot name a new module through this tool: `get`, `mod tidy`, and `mod download` are refused, and a flag or argument cannot name one. An agent that can write an import and edit `go.mod` can still add a dependency, which is the file-write case above.
 - **A future Go release adds a flag or verb that runs programs** → Both lists are allowlists, so a new flag is refused until someone adds it.
 - **A common workflow is refused** (for example `go run`, `go generate`) → The error names the allowed commands; the agent can use its own shell tool, which has its own permission prompt.
 - **The execution root is a symlink or the project sits under a broad root such as `/Users`** → Only `/` and the home directory are refused; a root that is merely broad is the person's choice.

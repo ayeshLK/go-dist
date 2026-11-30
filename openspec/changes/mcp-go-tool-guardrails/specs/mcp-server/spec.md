@@ -13,7 +13,7 @@
 
 #### Scenario: Enabling the go tool
 - **WHEN** a client lists tools from `go-dist mcp --enable go`
-- **THEN** `go_dist_go` is also listed, not read-only, marked destructive and open-world, and its description names the commands it accepts and says that it runs the project's own code and tests with the user's permissions and environment, including code the agent has written there
+- **THEN** `go_dist_go` is also listed, not read-only, marked destructive and open-world, and its description names the commands it accepts and says that it runs the project's own code and tests with the user's permissions and the server's whole environment, credentials included, including code the agent has written there
 
 #### Scenario: Enabling the shared-state tools
 - **WHEN** a client lists tools from `go-dist mcp --enable use,uninstall`
@@ -62,14 +62,14 @@
 ## ADDED Requirements
 
 ### Requirement: go_dist_go accepts only an allowlisted set of arguments
-`go_dist_go` SHALL run only the commands `version`, `env`, `list`, `build`, `vet`, `test`, `fmt`, `doc`, and `mod` with `tidy`, `verify`, `graph`, or `why`, each with only the flags allowed for that command, and package arguments that are local patterns. It SHALL refuse any other argument, with no flag implied or defaulted, before anything runs. The set is fixed by go-dist: no argument, file, or environment variable widens it.
+`go_dist_go` SHALL run only the commands `version`, `env`, `list`, `build`, `vet`, `test`, `fmt`, `doc`, and `mod` with `verify`, `graph`, or `why`, each with only the flags allowed for that command, and package arguments that are local patterns inside the execution root. It SHALL refuse any other argument, with no flag implied or defaulted, before anything runs. The set is fixed by go-dist: no argument, file, or environment variable widens it.
 
 #### Scenario: An allowed command
 - **WHEN** a client calls `go_dist_go` with arguments `["test", "./...", "-race", "-run", "TestFoo"]`
 - **THEN** the arguments are accepted and `go` runs them unchanged
 
 #### Scenario: A command that is not allowed
-- **WHEN** the first argument is `run`, `generate`, `tool`, `install`, `get`, `clean`, `work`, or `bug`, or is `mod` followed by anything but `tidy`, `verify`, `graph`, or `why`
+- **WHEN** the first argument is `run`, `generate`, `tool`, `install`, `get`, `clean`, `work`, or `bug`, or is `mod` followed by anything but `verify`, `graph`, or `why` (so `mod tidy` and `mod download` are refused)
 - **THEN** the call fails as a tool error naming the refused command and the allowed ones, and nothing runs
 
 #### Scenario: No command
@@ -77,20 +77,24 @@
 - **THEN** the call fails as a tool error and nothing runs
 
 #### Scenario: A flag that runs a program or writes elsewhere
-- **WHEN** the arguments include `-exec`, `-toolexec`, `-vettool`, `-ldflags`, `-gcflags`, `-C`, `-overlay`, `-modfile`, `-o`, `-args`, or a profile flag, in either the `-flag value` or the `-flag=value` form
+- **WHEN** the arguments include `-exec`, `-toolexec`, `-vettool`, `-ldflags`, `-gcflags`, `-C`, `-overlay`, `-modfile`, `-o`, `-args`, a profile flag, any `-test.*` flag, or the `--` terminator, in either the `-flag value` or the `-flag=value` form
 - **THEN** the call fails as a tool error naming the refused flag, and nothing runs
 
 #### Scenario: A flag that is not on the list
 - **WHEN** the arguments include a flag that is not allowed for that command
 - **THEN** the call fails as a tool error naming it, and nothing runs
 
-#### Scenario: Reading but not changing the Go environment
-- **WHEN** a client calls `go_dist_go` with arguments `["env", "-w", "GOFLAGS=-toolexec=x"]`, or with `-u`
+#### Scenario: Reading named variables from the Go environment
+- **WHEN** a client calls `go_dist_go` with `["env"]`, `["env", "-json"]`, `["env", "-w", "GOFLAGS=-toolexec=x"]`, `["env", "-u", "GOFLAGS"]`, or the name of a variable that is not on the fixed list
 - **THEN** the call fails as a tool error and nothing runs, while `["env", "GOVERSION"]` is accepted
 
 #### Scenario: A package that is not local
 - **WHEN** a package argument names a module version (`example.com/x@v1`), an absolute path, a parent directory (`../x`), or a URL
 - **THEN** the call fails as a tool error naming the argument, and nothing runs, while `.`, `./...`, and `./pkg/...` are accepted
+
+#### Scenario: A package directory that leaves the root
+- **WHEN** a local package argument is a symbolic link to a directory outside the execution root, or does not exist
+- **THEN** the call fails as a tool error naming the argument, and nothing runs
 
 ### Requirement: go_dist_go runs only inside the execution root
 `go_dist_go` SHALL run only in the execution root or a directory inside it, where the root is the absolute directory given to `--execution-root` or, when that is omitted, the server's working directory. A directory is inside the root when, after symbolic links are resolved, it is the root or below it. Only the person who starts the server sets the root: a tool argument cannot.
