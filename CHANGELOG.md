@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.6.0](https://github.com/ayeshLK/go-dist/compare/v0.5.0...v0.6.0) (2026-11-30)
+
+
+### ⚠ BREAKING CHANGES
+
+* go_dist_go is no longer on by default; add go to --enable. Commands, flags, and arguments outside the allowlist are refused.
+
+### Features
+
+* make go_dist_go opt-in and limit it to an allowlist ([38b81b9](https://github.com/ayeshLK/go-dist/commit/38b81b92cd03b78bc0dddead332a74fe11f7e8d2))
+
 ## [0.5.0](https://github.com/ayeshLK/go-dist/compare/v0.4.0...v0.5.0) (2026-11-30)
 
 
