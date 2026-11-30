@@ -1,0 +1,74 @@
+name: Site
+
+# Publishes the project site to GitHub Pages. It runs when the site, its build
+# script, this workflow, or CHANGELOG.md changes on master (merging a release
+# pull request changes CHANGELOG.md, which is how a new release reaches the
+# changelog page), and on request.
+#
+# There is deliberately no release trigger: a release event runs on the tag, and
+# the github-pages environment only accepts deployments from the default branch.
+on:
+  push:
+    branches: [master]
+    paths:
+      - 'site/**'
+      - 'CHANGELOG.md'
+      - 'scripts/build-site.sh'
+      - '.github/workflows/site.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Let a running deployment finish, and queue the next one behind it, so two
+# quick merges never overlap and a deployment is never cancelled half way.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build site
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: read
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Test the site
+        # Only what the site depends on: full CI already gates master, and a site
+        # deploy should not wait on every unrelated test.
+        run: |
+          go test -mod=readonly -run Site .
+          go test -mod=readonly ./site/gen
+      - name: Check that Pages is enabled
+        uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+      - name: Build the site
+        run: bash scripts/build-site.sh _site
+      - name: Upload the site
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: _site
+
+  deploy:
+    name: Deploy to GitHub Pages
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

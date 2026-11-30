@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; base-uri 'none'; form-action 'none'">
+<title>Changelog · go-dist</title>
+<meta name="description" content="What changed in each go-dist release, generated from the project's CHANGELOG.md.">
+<meta name="color-scheme" content="dark light">
+<link rel="canonical" href="{{.Site}}changelog/">
+<link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../assets/site.css">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="go-dist">
+<meta property="og:title" content="Changelog · go-dist">
+<meta property="og:description" content="What changed in each go-dist release, generated from the project's CHANGELOG.md.">
+<meta property="og:url" content="{{.Site}}changelog/">
+<meta property="og:image" content="{{.Site}}assets/og.png">
+<meta name="twitter:card" content="summary_large_image">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="site-header">
+  <nav class="nav" aria-label="Primary">
+    <a class="brand" href="../">go-dist</a>
+    <ul>
+      <li><a href="../">Home</a></li>
+      <li><a href="./" aria-current="page">Changelog</a></li>
+      <li><a href="https://github.com/ayeshLK/go-dist#readme">Docs</a></li>
+      <li><a href="https://github.com/ayeshLK/go-dist">GitHub</a></li>
+    </ul>
+  </nav>
+</header>
+<main id="main" class="wrap changelog">
+  <h1>Changelog</h1>
+  <p class="lede">What changed in each release, newest first. This page is generated from <a href="https://github.com/ayeshLK/go-dist/blob/master/CHANGELOG.md"><code>CHANGELOG.md</code></a>.</p>
+{{range .Releases}}
+  <section class="release" id="{{.Anchor}}">
+    <h2><a href="#{{.Anchor}}">{{.Version}}</a> <time datetime="{{.Date}}">{{.Date}}</time>{{if .Compare}} <a class="compare" href="{{.Compare}}">compare</a>{{end}}</h2>
+{{- range .Groups}}
+    <h3>{{.Title}}</h3>
+    <ul>
+{{- range .Entries}}
+      <li>{{.Text}}{{range .Links}} <a class="ref" href="{{.URL}}">{{.Label}}</a>{{end}}</li>
+{{- end}}
+    </ul>
+{{- end}}
+  </section>
+{{end}}
+</main>
+<footer class="site-footer">
+  <div class="wrap">
+    <ul>
+      <li><a href="https://github.com/ayeshLK/go-dist">Repository</a></li>
+      <li><a href="./">Changelog</a></li>
+      <li><a href="https://github.com/ayeshLK/go-dist/blob/master/docs/troubleshooting.md">Troubleshooting</a></li>
+      <li><a href="https://github.com/ayeshLK/go-dist/blob/master/AGENTS.md">Agent reference</a></li>
+      <li><a href="https://github.com/ayeshLK/go-dist/blob/master/LICENSE">License</a></li>
+    </ul>
+  </div>
+</footer>
+</body>
+</html>
