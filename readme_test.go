@@ -182,7 +182,7 @@ func TestAgentsNamesExactlyTheToolsTheServerCanOffer(t *testing.T) {
 		found[m[1]] = true
 	}
 	offered := map[string]bool{}
-	for _, tool := range mcpAllTools("/usr/bin") {
+	for _, tool := range mcpAllTools("/usr/bin", "") {
 		offered[tool.name] = true
 		if !found[tool.name] {
 			t.Errorf("AGENTS.md does not mention the tool %s", tool.name)
@@ -193,25 +193,27 @@ func TestAgentsNamesExactlyTheToolsTheServerCanOffer(t *testing.T) {
 			t.Errorf("AGENTS.md names %s, which the server does not offer", name)
 		}
 	}
-	for _, want := range []string{"arbitrary code execution", "Do not auto-approve", "whole environment", "any absolute path", "roots", "SIGKILL", "macOS", "--enable use,uninstall", `["mcp"]`, "2026-07-28", "2025-11-25"} {
+	for _, want := range []string{"not a sandbox", "Do not auto-approve", "whole environment", "credentials", "code execution as you", "--enable go", "--execution-root", "refuses to start", "roots", "go test", "SIGKILL", "macOS", "--enable use,uninstall", `["mcp"]`, "2026-07-28", "2025-11-25"} {
 		if !strings.Contains(agents, want) {
 			t.Errorf("AGENTS.md lacks %q", want)
 		}
 	}
 }
 
-// go_dist_go starts arbitrary programs with the server's environment. The README
-// is where a reader decides whether to wire the MCP server up, so it has to say
-// so, and say not to auto-approve it, not just point at AGENTS.md.
-func TestReadmeWarnsThatGoDistGoRunsArbitraryCode(t *testing.T) {
+// go_dist_go is restricted but not a sandbox: go test runs the project's code
+// with the server's whole environment. The README is where a reader decides
+// whether to wire the MCP server up, so it has to say how to enable the tool,
+// what bounds it, what it still cannot stop, and not to auto-approve it, not
+// just point at AGENTS.md.
+func TestReadmeWarnsWhatGoDistGoStillCannotStop(t *testing.T) {
 	_, rest, ok := strings.Cut(readmeText(t), "\n## For agents\n")
 	if !ok {
 		t.Fatal("README has no For agents section")
 	}
 	section, _, _ := strings.Cut(rest, "\n## ")
-	for _, want := range []string{"go_dist_go", "arbitrary code", "auto-approve"} {
+	for _, want := range []string{"go_dist_go", "--enable go", "--execution-root", "not a sandbox", "go test", "credentials", "auto-approve"} {
 		if !strings.Contains(section, want) {
-			t.Errorf("the README For agents section does not mention %q; it must warn about go_dist_go itself", want)
+			t.Errorf("the README For agents section does not mention %q; it must say how go_dist_go is enabled and what it still cannot stop", want)
 		}
 	}
 }

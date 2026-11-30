@@ -97,7 +97,7 @@ go-dist is built for AI agents and scripts as much as for people: run any Go ver
 |---|---|---|
 | a script or agent with a shell | `go-dist exec 1.25.0 -- go test ./...` | that version for one command, with the default and your shell untouched |
 | diagnosing a missing or wrong `go` | `go-dist status --for exec --json` | installed versions, the default, and a `fix` for each problem |
-| an MCP client | `go-dist mcp` | status, list, install, and `go` tools over stdio, with no network port |
+| an MCP client | `go-dist mcp` | status, list, and install tools over stdio, with no network port; `--enable go` adds a restricted `go` tool |
 
 ```sh
 go-dist exec 1.25.0 -- go test ./...
@@ -107,7 +107,7 @@ go-dist mcp
 
 Distinct exit statuses and a `schema` number in every JSON object keep results predictable. [AGENTS.md](AGENTS.md) has the details.
 
-> **`go_dist_go` runs arbitrary code as you.** `go run`, `go test`, and `go generate` all start programs, and they inherit the server's whole environment, including tokens and cloud credentials. Don't auto-approve it in your MCP client. [AGENTS.md](AGENTS.md) lists what else it can reach.
+> **`go_dist_go` is off until you run `go-dist mcp --enable go`, and it is not a sandbox.** It accepts only `go build`, `test`, `vet`, `list`, `fmt`, `doc`, and a few read-only commands, with a fixed set of flags, inside one directory (`--execution-root`, default the server's working directory). It refuses `go run`, `go generate`, `go get`, and every flag that runs a program. But `go test` and `go build` run the project's code with the server's whole environment, including tokens and cloud credentials, so an agent that can write files can run code through it. Don't auto-approve it in your MCP client. [AGENTS.md](AGENTS.md) has the details.
 
 ## Troubleshooting
 

@@ -23,11 +23,11 @@ import (
 	"strings"
 )
 
-const mcpUsage = "usage: go-dist mcp [--enable use,uninstall]"
+const mcpUsage = "usage: go-dist mcp [--enable go,use,uninstall] [--execution-root DIR]"
 
-// mcpOptInTools are the tools that change shared state and so stay off unless
-// --enable names them: the flag's word, and the tool it turns on.
-var mcpOptInTools = map[string]string{"use": "go_dist_use", "uninstall": "go_dist_uninstall"}
+// mcpOptInTools are the tools that run code or change shared state and so stay
+// off unless --enable names them: the flag's word, and the tool it turns on.
+var mcpOptInTools = map[string]string{"go": "go_dist_go", "use": "go_dist_use", "uninstall": "go_dist_uninstall"}
 
 // parseMCPEnable validates the value of --enable: a comma-separated list of
 // words from mcpOptInTools. An unknown word is a usage error.
@@ -70,6 +70,7 @@ func mcpCommand(ctx context.Context, args []string, in io.Reader, out, errOut io
 	fset := flag.NewFlagSet("mcp", flag.ContinueOnError)
 	fset.SetOutput(io.Discard)
 	enable := fset.String("enable", "", "")
+	executionRoot := fset.String("execution-root", "", "")
 	if err := fset.Parse(args); err != nil || fset.NArg() > 0 {
 		return usageError(mcpUsage)
 	}
@@ -77,6 +78,14 @@ func mcpCommand(ctx context.Context, args []string, in io.Reader, out, errOut io
 	if err != nil {
 		return err
 	}
-	srv := newMCPServer(selectMCPTools(mcpAllTools(pathEnv), enabled), out, errOut)
+	root := ""
+	if enabled["go_dist_go"] {
+		if root, err = resolveExecutionRoot(*executionRoot); err != nil {
+			return err
+		}
+	} else if *executionRoot != "" {
+		return usageError("--execution-root needs --enable go")
+	}
+	srv := newMCPServer(selectMCPTools(mcpAllTools(pathEnv, root), enabled), out, errOut)
 	return srv.serve(ctx, bufio.NewReaderSize(in, 64<<10))
 }
