@@ -56,7 +56,7 @@
 
     <p class="install-intro">Run this to install go-dist:</p>
     <div class="cmd"><pre><code>curl -fsSL https://github.com/ayeshLK/go-dist/releases/latest/download/install.sh | bash</code></pre></div>
-    <p class="lede">Linux and macOS, amd64 and arm64. Needs <code>bash</code>, <code>curl</code>, and <code>cosign</code>. What the installer does, and how to update or uninstall, is in the <a href="https://github.com/ayeshLK/go-dist#install">README</a>.</p>
+    <p class="lede">Linux and macOS, amd64 and arm64. Needs <code>bash</code>, <code>curl</code>, and <code>cosign</code>. It adds one block to your shell startup file; set <code>GODIST_NO_MODIFY_PROFILE=1</code> to skip that. What the installer does, and how to update or uninstall, is in the <a href="https://github.com/ayeshLK/go-dist#install">README</a>.</p>
   </div>
 </section>
 
@@ -137,7 +137,7 @@ Using Go 1.25.0 as the machine-wide default (was 1.26.2)</span>
       </figure>
       <div>
         <h3>Over MCP, with no network port</h3>
-        <p>Point an MCP client at <code>go-dist mcp</code>. It serves status, list, install, and <code>go</code> tools over standard input and output.</p>
+        <p>Point an MCP client at <code>go-dist mcp</code>. It serves tools over standard input and output, including status, list, and install. The <a href="https://github.com/ayeshLK/go-dist#for-agents">README</a> and the <a href="https://github.com/ayeshLK/go-dist/blob/master/AGENTS.md">agent reference</a> cover the rest.</p>
         <div class="cmd plain"><pre><code>{
   "mcpServers": {
     "go-dist": { "command": "go-dist", "args": ["mcp"] }
@@ -150,7 +150,6 @@ Using Go 1.25.0 as the machine-wide default (was 1.26.2)</span>
               <tr><td><code>go_dist_status</code></td><td>Read-only report, like <code>status --json</code></td></tr>
               <tr><td><code>go_dist_list</code></td><td>Installed versions and available releases</td></tr>
               <tr><td><code>go_dist_install</code></td><td>Installs a version, default unchanged</td></tr>
-              <tr><td><code>go_dist_go</code></td><td>Runs a version's <code>go</code> with your arguments</td></tr>
             </tbody>
           </table>
         </div>

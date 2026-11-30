@@ -154,7 +154,7 @@ func TestSiteHeroInstallBlock(t *testing.T) {
 	page := siteFile(t, siteHome)
 	hero := siteHero(t, page)
 	text := strings.Join(siteLines(hero), " ")
-	for _, want := range []string{"Run this to install go-dist", "Linux", "macOS", "amd64", "arm64", "bash", "curl", "cosign"} {
+	for _, want := range []string{"Run this to install go-dist", "Linux", "macOS", "amd64", "arm64", "bash", "curl", "cosign", "startup file", "GODIST_NO_MODIFY_PROFILE=1"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("the hero's install block does not mention %q", want)
 		}
@@ -170,15 +170,15 @@ func TestSiteHeroInstallBlock(t *testing.T) {
 		t.Error("the install block lives in the hero; there is no separate install section")
 	}
 
-	// The link is the page's only word on what the installer does, so the README
-	// it points to must still say it.
+	// The page says the installer edits the startup file; the README it links to
+	// has to say the same.
 	readme := readmeText(t)
 	if !strings.Contains(readme, "\n## Install\n") {
 		t.Error("the hero links to the README's Install section, which does not exist")
 	}
 	for _, want := range []string{"startup file", "GODIST_NO_MODIFY_PROFILE=1"} {
 		if !strings.Contains(readme, want) {
-			t.Errorf("the README's install section no longer mentions %q, which the hero relies on for what the installer does", want)
+			t.Errorf("the README's install section no longer mentions %q, which the hero says too", want)
 		}
 	}
 }
@@ -236,13 +236,28 @@ func TestSiteMCPSection(t *testing.T) {
 			t.Errorf("the site lists %s, which is not an MCP tool that is on by default", name)
 		}
 	}
-	for name := range defaults {
+	for _, name := range []string{"go_dist_status", "go_dist_list", "go_dist_install"} {
 		if !listed[name] {
-			t.Errorf("%s is on by default but the site does not list it", name)
+			t.Errorf("the site does not list %s", name)
 		}
 	}
 	if !strings.Contains(page, `"command": "go-dist"`) || !strings.Contains(page, `"args": ["mcp"]`) {
 		t.Error("the site's MCP client configuration does not run `go-dist mcp`")
+	}
+}
+
+// go_dist_go runs arbitrary programs, so the page leaves it to the README and
+// AGENTS.md, where its warning lives. If it is ever listed on the page, the
+// page has to carry the warning too.
+func TestSiteMentionsGoDistGoOnlyWithItsWarning(t *testing.T) {
+	text := strings.Join(siteLines(siteFile(t, siteHome)), " ")
+	if !strings.Contains(text, "go_dist_go") {
+		return
+	}
+	for _, want := range []string{"arbitrary code", "auto-approve"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("the page lists go_dist_go but never says %q; add the warning, or leave the tool to the README", want)
+		}
 	}
 }
 

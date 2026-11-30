@@ -61,13 +61,28 @@ Commands, flags, tool names, exit statuses, and install steps shown on the site 
 - **WHEN** a visitor reads the hero
 - **THEN** a line telling them to run it is followed by the install command from the README, and by the requirements: `bash`, `curl`, `cosign`, and the supported systems (Linux and macOS, amd64 and arm64)
 
+#### Scenario: Shell profile edit disclosed in the hero
+- **WHEN** a visitor reads the hero's install block
+- **THEN** it states that the installer adds one block to the shell startup file and names `GODIST_NO_MODIFY_PROFILE=1` as the way to skip it
+
 #### Scenario: Installer details point to the README
-- **WHEN** a visitor wants to know what the installer does, or how to update or uninstall
-- **THEN** the hero links to the README's install section, which describes the shell startup file edit and `GODIST_NO_MODIFY_PROFILE=1`
+- **WHEN** a visitor wants to know what else the installer does, or how to update or uninstall
+- **THEN** the hero links to the README's install section, which also describes the startup file edit and `GODIST_NO_MODIFY_PROFILE=1`
 
 #### Scenario: Site claim contradicts the tool
 - **WHEN** a command, flag, or install step on the site no longer matches the released tool
 - **THEN** the check that guards site content fails before the site is deployed
+
+### Requirement: MCP tools that run code carry their warning
+The site SHALL NOT present an MCP tool that runs arbitrary code, such as `go_dist_go`, without saying that it does and that it should not be auto-approved. The site MAY leave such a tool to the README and the agent reference, which carry that warning.
+
+#### Scenario: Tool left to the README
+- **WHEN** the agents section lists the MCP tools
+- **THEN** it lists only tools that do not run arbitrary code, and says that the README and agent reference cover the rest
+
+#### Scenario: Tool listed on the page
+- **WHEN** the page names `go_dist_go`
+- **THEN** it also says that the tool runs arbitrary code and that it should not be auto-approved
 
 ### Requirement: Copyable commands
 Every command a visitor is expected to run SHALL have a control that copies exactly that command, and the command SHALL still be selectable as text if the control is unavailable.
