@@ -25,7 +25,8 @@
 # The script never reads stdin and does not depend on its own path.
 #
 # Environment (all optional):
-#   GODIST_VERSION       release tag to install (default: latest stable release)
+#   GODIST_VERSION       release tag expected in a GODIST_RELEASE_DIR (release checks and tests);
+#                        not a supported way to choose a release (default: the latest stable release)
 #   GODIST_INSTALL_DIR   install directory (default: ~/.local/bin)
 #   GODIST_RELEASE_DIR   use a local, already-downloaded release directory
 #   GODIST_REPO          GitHub repository (default: ayeshLK/go-dist)
