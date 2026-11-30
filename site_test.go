@@ -560,13 +560,16 @@ func TestSiteBuildScriptRefusesDirectoriesThatAreNotBuildOutput(t *testing.T) {
 	tmp := filepath.Dir(repo)
 	home := filepath.Join(tmp, "home")
 	precious := filepath.Join(tmp, "precious")
-	for _, d := range []string{home, precious} {
+	lookalike := filepath.Join(tmp, "my_site") // ends in _site, but is not named _site
+	for _, d := range []string{home, precious, lookalike} {
 		if err := os.MkdirAll(d, 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := os.WriteFile(filepath.Join(precious, "keep"), []byte("keep"), 0o644); err != nil {
-		t.Fatal(err)
+	for _, f := range []string{filepath.Join(precious, "keep"), filepath.Join(lookalike, "keep")} {
+		if err := os.WriteFile(f, []byte("keep"), 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
 	for _, c := range []struct{ name, dir, msg string }{
 		{"the checkout", repo, "refusing to replace"},
@@ -574,6 +577,7 @@ func TestSiteBuildScriptRefusesDirectoriesThatAreNotBuildOutput(t *testing.T) {
 		{"its parent", "..", "refusing to replace"},
 		{"the home directory", home, "refusing to replace"},
 		{"a non-empty other dir", precious, "refusing to replace"},
+		{"a non-empty dir that only ends in _site", lookalike, "refusing to replace"},
 		{"the site sources", "site", "refusing to replace"},
 		{"a file, not a directory", filepath.Join(precious, "keep"), "is not a directory"},
 	} {
@@ -584,7 +588,7 @@ func TestSiteBuildScriptRefusesDirectoriesThatAreNotBuildOutput(t *testing.T) {
 			t.Errorf("%s: want a message containing %q, got: %s", c.name, c.msg, out)
 		}
 	}
-	for _, f := range []string{filepath.Join(precious, "keep"), filepath.Join(repo, "site/index.html"), filepath.Join(repo, "scripts/build-site.sh")} {
+	for _, f := range []string{filepath.Join(precious, "keep"), filepath.Join(lookalike, "keep"), filepath.Join(repo, "site/index.html"), filepath.Join(repo, "scripts/build-site.sh")} {
 		if _, err := os.Stat(f); err != nil {
 			t.Errorf("a refused build deleted %s", f)
 		}
@@ -598,7 +602,7 @@ func TestSiteBuildScriptAcceptsBuildOutputDirectories(t *testing.T) {
 	repo := scratchRepo(t)
 	tmp := filepath.Dir(repo)
 	empty := filepath.Join(tmp, "empty")
-	named := filepath.Join(tmp, "stale_site")
+	named := filepath.Join(tmp, "out", "_site")
 	for _, d := range []string{empty, named} {
 		if err := os.MkdirAll(d, 0o755); err != nil {
 			t.Fatal(err)
@@ -608,7 +612,7 @@ func TestSiteBuildScriptAcceptsBuildOutputDirectories(t *testing.T) {
 		t.Fatal(err)
 	}
 	fresh := filepath.Join(tmp, "fresh")
-	for name, dir := range map[string]string{"absent": fresh, "empty": empty, "named like build output": named} {
+	for name, dir := range map[string]string{"absent": fresh, "empty": empty, "named exactly _site": named} {
 		if out, err := buildSite(t, repo, dir); err != nil {
 			t.Fatalf("%s: %v\n%s", name, err, out)
 		}

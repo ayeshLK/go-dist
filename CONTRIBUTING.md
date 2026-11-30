@@ -34,7 +34,7 @@ preview="$(mktemp -d)" && ln -s "$PWD/_site" "$preview/go-dist"
 python3 -m http.server 8000 --directory "$preview"
 ```
 
-Then open `http://localhost:8000/go-dist/`. `_site/` is build output and ignored by git. The build fails, and writes nothing, if `CHANGELOG.md` is missing or has no releases. It replaces its output directory, so it refuses to touch the checkout, a parent of it, `/`, or your home directory, and any other directory unless that is empty, named `..._site`, or left by an earlier build.
+Then open `http://localhost:8000/go-dist/`. `_site/` is build output and ignored by git. The build fails, and writes nothing, if `CHANGELOG.md` is missing or has no releases. It replaces its output directory, so it refuses to touch the checkout, a parent of it, `/`, or your home directory, and any other directory unless that is empty, named exactly `_site`, or left by an earlier build.
 
 `go test -run Site .` checks what the site says against the tool: every command and flag has a help page, the install command matches the README, the MCP tools and exit statuses are real, and the pages load nothing from other origins. `go test ./site/gen` tests the changelog generator. Both run in `go test ./...` and in the site workflow.
 

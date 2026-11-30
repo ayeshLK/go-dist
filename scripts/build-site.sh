@@ -27,7 +27,7 @@ site_url="${SITE_URL:-https://ayeshlk.github.io/go-dist/}"
 # The build replaces $out, so refuse any directory that is not clearly a build
 # directory: never the checkout or anything above it, "/" or the home directory,
 # and nothing else unless it is empty, was written by this script before (it
-# leaves a marker), or is named like build output (ends in _site).
+# leaves a marker), or is named exactly _site.
 marker=.go-dist-site
 if [[ -e "$out" ]]; then
   [[ -d "$out" ]] || { echo "build-site.sh: $out exists and is not a directory" >&2; exit 1; }
@@ -38,8 +38,8 @@ if [[ -e "$out" ]]; then
     echo "build-site.sh: refusing to replace $resolved (the checkout, a parent of it, or the home directory)" >&2
     exit 1
   fi
-  if [[ -n "$(ls -A "$resolved")" && ! -e "$resolved/$marker" && "$resolved" != *_site ]]; then
-    echo "build-site.sh: refusing to replace $resolved: it is not empty and does not look like site build output (name it ..._site)" >&2
+  if [[ -n "$(ls -A "$resolved")" && ! -e "$resolved/$marker" && "$(basename "$resolved")" != "_site" ]]; then
+    echo "build-site.sh: refusing to replace $resolved: it is not empty and does not look like site build output (an empty directory, one named exactly _site, or one this script wrote before)" >&2
     exit 1
   fi
 fi
