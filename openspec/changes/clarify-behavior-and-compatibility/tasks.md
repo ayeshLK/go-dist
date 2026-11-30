@@ -4,7 +4,7 @@
 
 - [ ] 1.1 Write `docs/stability.md` (stable surface, how breaks are signalled, defaults that may change, the `go_dist_go` example) and verify every command, exit status, `schema` and tool name it lists exists in the tool
 - [ ] 1.2 Point CONTRIBUTING.md's pre-1.0 paragraph at the policy, add the `!` / `BREAKING CHANGE:` commit convention there and in the policy, and verify the link resolves
-- [ ] 1.3 Add a "breaking changes carry the marker" item to the release pull request checklist and verify it appears in the checklist
+- [ ] 1.3 Add a step to the release instructions in CONTRIBUTING.md to compare the release pull request's changelog with the changes since the last release for a missing breaking marker, and verify the step is present
 
 ## 2. README
 

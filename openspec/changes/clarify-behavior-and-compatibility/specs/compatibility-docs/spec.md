@@ -59,12 +59,15 @@ A stability policy, at `docs/stability.md` and linked from the README, SHALL sta
 - **THEN** the changelog entry says so, and the release is not marked as breaking
 
 ### Requirement: Breaking changes are marked by commit convention
-The stability policy and CONTRIBUTING.md SHALL state that a breaking change is marked by a `!` after the commit type or a `BREAKING CHANGE:` footer in a commit message, because that is what Release Please turns into a **BREAKING** changelog entry, and that the marker belongs in a commit message, not only in the pull request description. The release pull request checklist or a commit-message check SHALL catch a breaking change that lacks the marker.
+The stability policy and CONTRIBUTING.md SHALL state that a breaking change is marked by a `!` after the commit type or a `BREAKING CHANGE:` footer in a commit message, because Release Please turns that into a **BREAKING** changelog entry, and that the marker belongs in a commit message, not only in the pull request description.
 
 #### Scenario: Contributor makes a breaking change
 - **WHEN** a contributor changes a stable surface
 - **THEN** CONTRIBUTING.md tells them to mark the commit with `!` or a `BREAKING CHANGE:` footer
 
+### Requirement: Missing breaking markers are caught before release
+The release steps in CONTRIBUTING.md SHALL have the maintainer compare the release pull request's changelog with the changes since the last release before publishing, to catch a breaking change that lacks the marker.
+
 #### Scenario: Marker is missing
 - **WHEN** a change to a stable surface merges without the marker
-- **THEN** the release pull request checklist, or the commit-message check if one is added, flags it before the release
+- **THEN** the maintainer's pre-publication comparison of the release pull request with the merged changes flags it before the release
