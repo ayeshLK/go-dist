@@ -105,7 +105,9 @@ go-dist status --for exec --json
 go-dist mcp
 ```
 
-Distinct exit statuses and a `schema` number in every JSON object keep results predictable. [AGENTS.md](AGENTS.md) has the details, including why `go_dist_go` needs care.
+Distinct exit statuses and a `schema` number in every JSON object keep results predictable. [AGENTS.md](AGENTS.md) has the details.
+
+> **`go_dist_go` runs arbitrary code as you.** `go run`, `go test`, and `go generate` all start programs, and they inherit the server's whole environment, including tokens and cloud credentials. Don't auto-approve it in your MCP client. [AGENTS.md](AGENTS.md) lists what else it can reach.
 
 ## Troubleshooting
 

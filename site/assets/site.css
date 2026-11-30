@@ -171,10 +171,6 @@ th, td { text-align: left; padding: 0.5rem 0.7rem; border-bottom: 1px solid var(
 th { color: var(--muted); font-weight: 600; }
 .table-scroll { overflow-x: auto; max-width: 100%; }
 
-.note {
-  border-left: 3px solid var(--accent); background: var(--surface);
-  padding: 0.8rem 1rem; border-radius: 0 8px 8px 0; margin: 1.25rem 0;
-}
 
 .trust { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem; margin-top: 1.25rem; }
 .trust > div { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 1rem 1.1rem; }

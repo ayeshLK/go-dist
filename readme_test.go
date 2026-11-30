@@ -199,3 +199,19 @@ func TestAgentsNamesExactlyTheToolsTheServerCanOffer(t *testing.T) {
 		}
 	}
 }
+
+// go_dist_go starts arbitrary programs with the server's environment. The README
+// is where a reader decides whether to wire the MCP server up, so it has to say
+// so, and say not to auto-approve it, not just point at AGENTS.md.
+func TestReadmeWarnsThatGoDistGoRunsArbitraryCode(t *testing.T) {
+	_, rest, ok := strings.Cut(readmeText(t), "\n## For agents\n")
+	if !ok {
+		t.Fatal("README has no For agents section")
+	}
+	section, _, _ := strings.Cut(rest, "\n## ")
+	for _, want := range []string{"go_dist_go", "arbitrary code", "auto-approve"} {
+		if !strings.Contains(section, want) {
+			t.Errorf("the README For agents section does not mention %q; it must warn about go_dist_go itself", want)
+		}
+	}
+}
