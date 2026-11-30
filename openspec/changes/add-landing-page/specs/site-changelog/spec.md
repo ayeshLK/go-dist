@@ -46,6 +46,21 @@ Each release SHALL link to its comparison view on GitHub, and each entry SHALL k
 - **WHEN** an entry in `CHANGELOG.md` links to a commit
 - **THEN** the page shows the entry with the same link
 
+### Requirement: Entry text rendering
+Entry text SHALL be shown as escaped plain text, except that inline code in backticks SHALL appear as code and pull request references SHALL appear as links to the pull request.
+
+#### Scenario: Inline code
+- **WHEN** an entry in `CHANGELOG.md` contains `--json` in backticks
+- **THEN** the page shows --json as code, without the backticks
+
+#### Scenario: Pull request link
+- **WHEN** an entry carries a pull request link such as `([#64](https://github.com/ayeshLK/go-dist/pull/64))`
+- **THEN** the page shows the entry with a link to that pull request, alongside any commit link
+
+#### Scenario: Markup in an entry
+- **WHEN** an entry's text contains characters that would be markup in HTML
+- **THEN** the page shows them as literal text and does not interpret them
+
 ### Requirement: Duplicate entries collapsed
 When a release lists the same entry text more than once, the changelog page SHALL show it once, keeping a link to each commit it came from.
 
@@ -58,10 +73,10 @@ When a release lists the same entry text more than once, the changelog page SHAL
 - **THEN** the page shows both
 
 ### Requirement: Version anchors
-Each release SHALL have a stable anchor named for its version, so a link such as `/changelog/#v0.5.0` opens at that release.
+Each release SHALL have a stable anchor named for its version, so the changelog page's address with the fragment `#v0.5.0` opens at that release.
 
 #### Scenario: Deep link to a release
-- **WHEN** a visitor opens the changelog page with the fragment `#v0.5.0`
+- **WHEN** a visitor opens `changelog/#v0.5.0` under the site's address
 - **THEN** the page shows release 0.5.0 at the top of the view
 
 ### Requirement: Readable without scripting
@@ -83,8 +98,8 @@ If `CHANGELOG.md` is missing, or contains no release headings, the build SHALL f
 - **THEN** the build fails and the message says no releases were found
 
 ### Requirement: Current after each release
-After a release is published, the changelog page SHALL include that release without any manual edit to the site.
+After the change that adds a release to `CHANGELOG.md` is merged, the changelog page SHALL include that release without any manual edit to the site.
 
 #### Scenario: New release appears
-- **WHEN** a release is published and its changelog entry has been merged
-- **THEN** the changelog page lists that release as the newest
+- **WHEN** the release pull request that adds release 0.6.0 to `CHANGELOG.md` is merged
+- **THEN** the changelog page lists 0.6.0 as the newest release after the workflow runs
