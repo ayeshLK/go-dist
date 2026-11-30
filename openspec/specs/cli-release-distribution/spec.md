@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Defines how go-dist releases are produced, signed, published, installed, and removed, so users can verify that an executable came from the project's reviewed release workflow before it replaces anything on their machine.
+Defines how go-dist releases are produced, signed, published, installed, and removed, so users can verify that an executable came from the project's release workflow before it replaces anything on their machine.
 
 ## Requirements
 
@@ -26,7 +26,7 @@ Each published release SHALL contain one archive per supported target (Linux and
 - **THEN** they receive the scripts of that release, which are verified to match after publication
 
 ### Requirement: Reviewed and tested publication
-A release SHALL be published only from a merged, reviewed release pull request, from the exact commit that passed the release checks, and only after a designated maintainer approves publication.
+A release SHALL be published only from a merged release pull request that has an approving review from a user with write access other than its author or was merged by a repository administrator, from the exact commit that passed the release checks, and only after the publication environment's required reviewer approves it.
 
 #### Scenario: No reviewed release
 - **WHEN** publication is requested and there is not exactly one merged, pending release pull request
@@ -47,6 +47,10 @@ A release SHALL be published only from a merged, reviewed release pull request, 
 #### Scenario: Unprotected publication environment
 - **WHEN** the publication environment lacks required reviewers or is not restricted to `master`
 - **THEN** the release is not published
+
+#### Scenario: Administrator bypass permitted
+- **WHEN** the publication environment has required reviewers and is restricted to `master` but allows administrator bypass
+- **THEN** the release is not blocked, and the approval is a process control rather than an enforced one, as `SECURITY.md` describes
 
 #### Scenario: Failure after publication
 - **WHEN** verification or cleanup fails after a release is published
