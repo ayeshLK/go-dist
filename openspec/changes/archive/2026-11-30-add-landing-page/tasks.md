@@ -32,7 +32,7 @@
 
 ## 5. Go live
 
-- [ ] 5.1 Enable GitHub Pages with the Actions source, run the workflow manually, and verify the home page, the changelog page, and `changelog/#v0.5.0` load under `https://ayeshlk.github.io/go-dist/`, and that the deploy is accepted by the `github-pages` environment.
+- [x] 5.1 Enable GitHub Pages with the Actions source, run the workflow manually, and verify the home page, the changelog page, and `changelog/#v0.5.0` load under `https://ayeshlk.github.io/go-dist/`, and that the deploy is accepted by the `github-pages` environment.
 - [x] 5.2 Check release assets for the latest release against the `cli-release-distribution` spec's list. Verify the set is unchanged by the site work.
 
 ## Workflow follow-up
