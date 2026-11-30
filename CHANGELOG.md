@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.5.0](https://github.com/ayeshLK/go-dist/compare/v0.4.0...v0.5.0) (2026-11-30)
+
+
+### Features
+
+* add go-dist mcp, an MCP server over stdio ([0e78694](https://github.com/ayeshLK/go-dist/commit/0e786940b513cea7b83bfdd26820bf78981bd504))
+* add go-dist mcp, an MCP server over stdio (protocol loop) ([7ffa220](https://github.com/ayeshLK/go-dist/commit/7ffa220a19dbda5da7d64271377b5e72c252182a))
+* add the MCP tool go_dist_go ([0f47c60](https://github.com/ayeshLK/go-dist/commit/0f47c6042f2e1b1875b2f8b40e0bbe28743c6e1e))
+* add the MCP tool go_dist_install ([c67f8aa](https://github.com/ayeshLK/go-dist/commit/c67f8aa73173b49ec35c093a034aa19fa46a0233))
+* add the opt-in MCP tools go_dist_use and go_dist_uninstall ([64ac616](https://github.com/ayeshLK/go-dist/commit/64ac616b4e7eb0ca7f873cac48171135952d50b7))
+* add the read-only MCP tools go_dist_status and go_dist_list ([417aacf](https://github.com/ayeshLK/go-dist/commit/417aacfeec14a03659d99a919a0e8fddd6f09ea6))
+
+
+### Bug Fixes
+
+* state what Pdeathsig really covers and test the go process, not its children ([fd8d396](https://github.com/ayeshLK/go-dist/commit/fd8d396857d2e140b448f091a649bdcd10a1b2ee))
+
 ## [0.4.0](https://github.com/ayeshLK/go-dist/compare/v0.3.0...v0.4.0) (2026-11-29)
 
 
