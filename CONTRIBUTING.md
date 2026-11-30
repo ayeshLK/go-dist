@@ -44,6 +44,10 @@ The workflow in `.github/workflows/site.yml` publishes on a push to `master` tha
 
 go-dist stays below 1.0.0 until the maintainer declares otherwise. The first release is **0.1.0**. Below 1.0.0 a feature or a breaking change raises the minor number (0.1.0 to 0.2.0) and a fix raises the patch number (0.2.0 to 0.2.1); nothing reaches 1.0.0 by accident. This is set in `release-please-config.json` (`initial-version` and `bump-minor-pre-major`) and checked in CI by `scripts/test-release-config.sh`. Without `initial-version`, Release Please starts an unreleased project at 1.0.0 whatever the manifest says.
 
+What users can rely on before 1.0.0, and what counts as breaking, is in [docs/stability.md](docs/stability.md). Mark a breaking change with a `!` after the commit type (`feat!: ...`) or a `BREAKING CHANGE:` footer. Like `Release-As`, the marker has to be in a **commit message**: Release Please builds the **BREAKING CHANGES** changelog heading from it, and text only in the pull request description is dropped when the pull request is squashed.
+
+Before you publish a release, compare the release pull request's changelog with the changes merged since the last release. If one of them changed a command, flag, exit status, JSON field, or MCP tool name that the stability page lists and the changelog has no **BREAKING CHANGES** entry for it, stop and fix the marker first.
+
 To declare 1.0.0, add a commit whose message carries a `Release-As: 1.0.0` footer. The footer has to be in a **commit message**, not in the pull request description: this repository squashes with the commit messages as the squashed message, so text typed only into a pull request body is dropped and the version silently stays below 1.0.0. An empty commit is enough:
 
 ```sh
