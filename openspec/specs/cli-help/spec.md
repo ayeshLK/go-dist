@@ -15,7 +15,7 @@ Running `go-dist` with no arguments, `go-dist help`, `go-dist --help`, or `go-di
 
 #### Scenario: Every command is listed
 - **WHEN** a user reads the top-level help
-- **THEN** it lists `install`, `list`, `uninstall`, `use`, `version`, `init`, `status`, `exec`, and `help`, each with a one-line summary
+- **THEN** it lists `install`, `list`, `uninstall`, `use`, `version`, `init`, `status`, `exec`, `mcp`, and `help`, each with a one-line summary
 
 #### Scenario: Environment variables are documented
 - **WHEN** a user reads the top-level help
