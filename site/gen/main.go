@@ -177,23 +177,40 @@ func safeURL(u string) string {
 	return ""
 }
 
-// renderText escapes s and turns backtick spans into <code>. An unpaired
-// backtick stays as literal text. It never fails on markup it does not know.
+// renderText escapes s, turns backtick spans into <code>, and turns bold spans
+// (release-please writes a scope as "**scope:**") into <strong>. An unpaired
+// marker stays as literal text. It never fails on markup it does not know.
 func renderText(s string) template.HTML {
-	parts := strings.Split(s, "`")
-	if len(parts)%2 == 0 {
-		// An odd number of backticks: the last one has no partner.
-		parts = append(parts[:len(parts)-2], parts[len(parts)-2]+"`"+parts[len(parts)-1])
-	}
+	parts := pairUp(strings.Split(s, "`"), "`")
 	var b strings.Builder
 	for i, p := range parts {
 		if i%2 == 1 {
 			b.WriteString("<code>" + html.EscapeString(p) + "</code>")
-		} else {
-			b.WriteString(html.EscapeString(p))
+			continue
+		}
+		bold := pairUp(strings.Split(p, "**"), "**")
+		for j, q := range bold {
+			if j%2 == 1 && q != "" {
+				b.WriteString("<strong>" + html.EscapeString(q) + "</strong>")
+			} else if j%2 == 1 {
+				b.WriteString("****") // an empty pair is not emphasis
+			} else {
+				b.WriteString(html.EscapeString(q))
+			}
 		}
 	}
 	return template.HTML(b.String())
+}
+
+// pairUp makes the number of pieces odd by gluing the last two back together
+// with sep when a marker has no partner, so pieces alternate plain, marked,
+// plain, and the last one is never marked.
+func pairUp(pieces []string, sep string) []string {
+	if len(pieces)%2 == 0 {
+		last := len(pieces) - 1
+		pieces = append(pieces[:last-1], pieces[last-1]+sep+pieces[last])
+	}
+	return pieces
 }
 
 // render writes the changelog page from the template.

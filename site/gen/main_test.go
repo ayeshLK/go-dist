@@ -150,6 +150,13 @@ func TestRenderText(t *testing.T) {
 		{"unpaired ` backtick", "unpaired ` backtick"},
 		{"<script>alert(1)</script> & more", "&lt;script&gt;alert(1)&lt;/script&gt; &amp; more"},
 		{"`<b>` in code", "<code>&lt;b&gt;</code> in code"},
+		{"**mcp:** add the tool", "<strong>mcp:</strong> add the tool"},
+		{"**mcp:** add `--json` to list", "<strong>mcp:</strong> add <code>--json</code> to list"},
+		{"**<b>:** escaped", "<strong>&lt;b&gt;:</strong> escaped"},
+		{"unpaired **marker", "unpaired **marker"},
+		{"two **a** and **b** spans", "two <strong>a</strong> and <strong>b</strong> spans"},
+		{"empty **** pair", "empty **** pair"},
+		{"`**not bold**` in code", "<code>**not bold**</code> in code"},
 	}
 	for _, c := range cases {
 		if got := string(renderText(c.in)); got != c.want {

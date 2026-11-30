@@ -17,6 +17,8 @@ package main
 import (
 	"html"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
@@ -219,7 +221,8 @@ func TestSiteExitStatuses(t *testing.T) {
 		got[r[1]] = true
 	}
 	want := map[int]string{
-		statusNotInstalled: "3", statusUnavailable: "4", statusProblem: "5", statusNoRelease: "6", statusExecFailure: "125",
+		statusNotInstalled: "3", statusUnavailable: "4", statusProblem: "5", statusNoRelease: "6",
+		statusExecFailure: "125", statusNotExecutable: "126", statusNotFound: "127",
 	}
 	for code, s := range want {
 		if !got[s] {
@@ -233,6 +236,46 @@ func TestSiteExitStatuses(t *testing.T) {
 		}
 		if !found {
 			t.Errorf("the exit status table lists %s, which the site test does not know as a go-dist status", s)
+		}
+	}
+}
+
+// The table starts at 3, so the page must say where 0, 1, and 2 are described.
+func TestSiteExitStatusTableSaysWhatItLeavesOut(t *testing.T) {
+	text := strings.Join(siteLines(siteSection(t, siteFile(t, siteHome), "for-agents")), " ")
+	for _, want := range []string{"is success", "any other failure", "a usage error", "AGENTS.md"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("the exit status table does not say %q about the statuses it leaves out", want)
+		}
+	}
+	if !strings.Contains(readmeAgents(t), "## Exit statuses") {
+		t.Error("the site links to AGENTS.md#exit-statuses, which has no such heading")
+	}
+}
+
+func readmeAgents(t *testing.T) string {
+	t.Helper()
+	return siteFile(t, "AGENTS.md")
+}
+
+// SECURITY.md says a release needs a merged release pull request and the
+// maintainer's approval of publication, and that review is not always enforced,
+// so the trust section must not claim a reviewed release.
+func TestSiteTrustSectionClaimsOnlyWhatSecurityMdDoes(t *testing.T) {
+	section := siteSection(t, siteFile(t, siteHome), "trust")
+	text := strings.ToLower(strings.Join(siteLines(section), " "))
+	if strings.Contains(text, "reviewed") {
+		t.Error("the trust section says releases are \"reviewed\"; SECURITY.md says review is not always enforced (the sole-maintainer case), so say what is enforced and link SECURITY.md")
+	}
+	if !strings.Contains(section, "go-dist/blob/master/SECURITY.md") {
+		t.Error("the trust section must link to SECURITY.md")
+	}
+	if _, err := os.Stat("SECURITY.md"); err != nil {
+		t.Error("the site links to SECURITY.md, which is not in the repository")
+	}
+	for _, claim := range []string{"cosign", "sha-256"} {
+		if !strings.Contains(strings.ToLower(siteFile(t, "SECURITY.md")), claim) {
+			t.Errorf("the trust section relies on %s, which SECURITY.md does not mention", claim)
 		}
 	}
 }
@@ -458,5 +501,126 @@ func TestSiteHomeIDsAreUnique(t *testing.T) {
 		if count[m[1]] == 0 {
 			t.Errorf("a link points to #%s, which does not exist", m[1])
 		}
+	}
+}
+
+// The build replaces its output directory, so it must refuse anything that is
+// not clearly build output rather than delete a checkout or a home directory.
+// These tests run the script inside a scratch copy of the repository layout and
+// never point it at a real path: if the guard ever regressed, a test must not
+// be what deletes someone's working tree.
+
+// scratchRepo copies what the build needs (the script, the site, go.mod, and the
+// changelog) into a temporary directory and returns it.
+func scratchRepo(t *testing.T) string {
+	t.Helper()
+	repo := filepath.Join(t.TempDir(), "repo")
+	for _, src := range []string{"scripts/build-site.sh", "site", "go.mod", "CHANGELOG.md"} {
+		err := filepath.WalkDir(src, func(path string, d os.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			dst := filepath.Join(repo, path)
+			if d.IsDir() {
+				return os.MkdirAll(dst, 0o755)
+			}
+			b, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+				return err
+			}
+			return os.WriteFile(dst, b, 0o755)
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	return repo
+}
+
+func buildSite(t *testing.T, repo, out string, env ...string) (string, error) {
+	t.Helper()
+	cmd := exec.Command("bash", "scripts/build-site.sh", out)
+	cmd.Dir = repo
+	cmd.Env = append(os.Environ(), env...)
+	b, err := cmd.CombinedOutput()
+	return string(b), err
+}
+
+func TestSiteBuildScriptRefusesDirectoriesThatAreNotBuildOutput(t *testing.T) {
+	if _, err := exec.LookPath("bash"); err != nil {
+		t.Skip("bash is not available")
+	}
+	repo := scratchRepo(t)
+	tmp := filepath.Dir(repo)
+	home := filepath.Join(tmp, "home")
+	precious := filepath.Join(tmp, "precious")
+	for _, d := range []string{home, precious} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(precious, "keep"), []byte("keep"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ name, dir, msg string }{
+		{"the checkout", repo, "refusing to replace"},
+		{"the checkout as .", ".", "refusing to replace"},
+		{"its parent", "..", "refusing to replace"},
+		{"the home directory", home, "refusing to replace"},
+		{"a non-empty other dir", precious, "refusing to replace"},
+		{"the site sources", "site", "refusing to replace"},
+		{"a file, not a directory", filepath.Join(precious, "keep"), "is not a directory"},
+	} {
+		out, err := buildSite(t, repo, c.dir, "HOME="+home)
+		if err == nil {
+			t.Errorf("%s: the build replaced %q instead of refusing", c.name, c.dir)
+		} else if !strings.Contains(out, "build-site.sh: ") || !strings.Contains(out, c.msg) {
+			t.Errorf("%s: want a message containing %q, got: %s", c.name, c.msg, out)
+		}
+	}
+	for _, f := range []string{filepath.Join(precious, "keep"), filepath.Join(repo, "site/index.html"), filepath.Join(repo, "scripts/build-site.sh")} {
+		if _, err := os.Stat(f); err != nil {
+			t.Errorf("a refused build deleted %s", f)
+		}
+	}
+}
+
+func TestSiteBuildScriptAcceptsBuildOutputDirectories(t *testing.T) {
+	if _, err := exec.LookPath("bash"); err != nil {
+		t.Skip("bash is not available")
+	}
+	repo := scratchRepo(t)
+	tmp := filepath.Dir(repo)
+	empty := filepath.Join(tmp, "empty")
+	named := filepath.Join(tmp, "stale_site")
+	for _, d := range []string{empty, named} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(named, "old.html"), []byte("stale"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	fresh := filepath.Join(tmp, "fresh")
+	for name, dir := range map[string]string{"absent": fresh, "empty": empty, "named like build output": named} {
+		if out, err := buildSite(t, repo, dir); err != nil {
+			t.Fatalf("%s: %v\n%s", name, err, out)
+		}
+		for _, f := range []string{"index.html", "changelog/index.html", "assets/site.css"} {
+			if _, err := os.Stat(filepath.Join(dir, f)); err != nil {
+				t.Errorf("%s: the build left no %s", name, f)
+			}
+		}
+	}
+	if _, err := os.Stat(filepath.Join(named, "old.html")); err == nil {
+		t.Error("the stale file survived a rebuild")
+	}
+	// A directory this script wrote earlier carries a marker, so it can be rebuilt
+	// whatever it is called.
+	if out, err := buildSite(t, repo, fresh); err != nil {
+		t.Fatalf("rebuilding a directory with the build marker: %v\n%s", err, out)
 	}
 }

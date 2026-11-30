@@ -97,6 +97,10 @@
       return { node: node, full: full, typed: isCommand(node) };
     });
 
+    // Long transcripts type faster, so none takes more than a few seconds.
+    var typedChars = steps.reduce(function (n, step) { return n + (step.typed ? step.full.length : 0); }, 0);
+    var perChar = Math.max(8, Math.min(22, Math.floor(3500 / Math.max(typedChars, 1))));
+
     function finish() {
       if (layer.parentNode) { layer.parentNode.removeChild(layer); }
       figure.classList.remove('is-animated');
@@ -122,9 +126,9 @@
           try {
             shown += 1;
             step.node.nodeValue = step.full.slice(0, shown);
-            if (shown < step.full.length) { window.setTimeout(type, 22); return; }
+            if (shown < step.full.length) { window.setTimeout(type, perChar); return; }
             index += 1;
-            window.setTimeout(next, 380);
+            window.setTimeout(next, 300);
           } catch (err) { finish(); }
         })();
       } catch (err) { finish(); }

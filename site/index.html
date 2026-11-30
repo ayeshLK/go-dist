@@ -149,7 +149,7 @@ Using Go 1.25.0 as the machine-wide default (was 1.26.2)</span>
         </div>
       </div>
     </div>
-    <h3>Predictable exit statuses</h3>
+    <h3>Distinct exit statuses</h3>
     <div class="table-scroll">
       <table>
         <thead><tr><th>Status</th><th>Meaning</th></tr></thead>
@@ -158,10 +158,13 @@ Using Go 1.25.0 as the machine-wide default (was 1.26.2)</span>
           <tr><td><code>4</code></td><td>The network is unreachable or the server failed; may succeed on retry</td></tr>
           <tr><td><code>5</code></td><td><code>status</code> found a problem</td></tr>
           <tr><td><code>6</code></td><td>No such release for this platform; will not succeed on retry</td></tr>
-          <tr><td><code>125</code></td><td><code>exec</code> failed before the command ran; any other status is the command's own</td></tr>
+          <tr><td><code>125</code></td><td><code>exec</code> failed before the command ran: bad arguments, a missing version, a failed download</td></tr>
+          <tr><td><code>126</code></td><td><code>exec</code> found the command but could not run it</td></tr>
+          <tr><td><code>127</code></td><td><code>exec</code> could not find the command</td></tr>
         </tbody>
       </table>
     </div>
+    <p class="lede">Any other status from <code>exec</code> is the command's own. <code>0</code> is success, <code>1</code> any other failure, and <code>2</code> a usage error; <a href="https://github.com/ayeshLK/go-dist/blob/master/AGENTS.md#exit-statuses">AGENTS.md</a> has the full table.</p>
     <p class="note"><strong>Care with <code>go_dist_go</code>.</strong> It runs arbitrary code as you: <code>go run</code>, <code>go test</code>, and <code>go generate</code> all start programs. Don't auto-approve it. The <a href="https://github.com/ayeshLK/go-dist/blob/master/AGENTS.md">agent reference</a> explains why.</p>
   </div>
 </section>
@@ -188,11 +191,11 @@ Using Go 1.25.0 as the machine-wide default (was 1.26.2)</span>
       </div>
       <div>
         <h3>Signed releases</h3>
-        <p>Releases of go-dist carry keyless Cosign signatures, and are published only from a merged, reviewed release pull request after a maintainer approves.</p>
+        <p>Releases of go-dist carry keyless Cosign signatures, and are published from a merged release pull request after the maintainer approves publication. <a href="https://github.com/ayeshLK/go-dist/blob/master/SECURITY.md">SECURITY.md</a> says exactly what is checked, and what is a process control rather than an enforced one.</p>
       </div>
       <div>
         <h3>Your directory, your Go</h3>
-        <p>Versions live in a directory you own, and existing Go installations are left alone. Read <a href="https://github.com/ayeshLK/go-dist/blob/master/SECURITY.md">SECURITY.md</a> for the details.</p>
+        <p>Versions live in a directory you own, and existing Go installations are left alone.</p>
       </div>
     </div>
   </div>

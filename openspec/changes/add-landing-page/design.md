@@ -57,7 +57,7 @@ Nav "Docs" links to the README on GitHub. The footer links the repository, chang
 The parser is deliberately strict. It recognizes release headings, group headings, and list entries, extracts version, date, optional compare link, entry text, and links, and returns an error for a missing file or zero releases. It never writes `CHANGELOG.md`.
 
 ### Entry text rendering
-Entry text is escaped plain text with two small, safe transforms: a backtick span becomes `<code>`, and a pull request reference such as `[#64](…/pull/64)` stays a link, like commit links do. Anything else is shown as escaped text and never fails the build. Only a structural problem (no releases, an unreadable heading) fails it. Links keep only `https` URLs, which `html/template` also sanitizes.
+Entry text is escaped plain text with three small, safe transforms: a backtick span becomes `<code>`, a bold span such as release-please's `**scope:**` becomes `<strong>`, and a pull request reference such as `[#64](…/pull/64)` stays a link, like commit links do. An unpaired marker stays literal. Anything else is shown as escaped text and never fails the build. Only a structural problem (no releases, an unreadable heading) fails it. Links keep only `https` URLs, which `html/template` also sanitizes.
 
 ### Dedupe is exact-text only
 Entries in one release with identical text collapse into one entry carrying every commit link. Near-matches such as "(protocol loop)" variants stay separate. Fuzzy matching would hide real distinctions, and the page staying a faithful view of `CHANGELOG.md` matters more than a tidier list. If the noise bothers us, the right fix is better commit subjects upstream.

@@ -16,12 +16,33 @@
 # Builds the go-dist site into a directory (default _site): the hand-written
 # home page and its assets, plus the changelog page generated from
 # CHANGELOG.md. The build fails, and leaves no page behind, if the changelog
-# cannot be read. SITE_URL sets the absolute URL the site is served from.
+# cannot be read, and it refuses to replace a directory that does not look like
+# build output. SITE_URL sets the absolute URL the site is served from.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 out="${1:-$root/_site}"
 site_url="${SITE_URL:-https://ayeshlk.github.io/go-dist/}"
+
+# The build replaces $out, so refuse any directory that is not clearly a build
+# directory: never the checkout or anything above it, "/" or the home directory,
+# and nothing else unless it is empty, was written by this script before (it
+# leaves a marker), or is named like build output (ends in _site).
+marker=.go-dist-site
+if [[ -e "$out" ]]; then
+  [[ -d "$out" ]] || { echo "build-site.sh: $out exists and is not a directory" >&2; exit 1; }
+  resolved="$(cd "$out" && pwd -P)"
+  home="$(cd "${HOME:-/nonexistent}" 2>/dev/null && pwd -P || true)"
+  checkout="$(cd "$root" && pwd -P)"
+  if [[ "$resolved" == "/" || "$resolved" == "$home" || "$checkout" == "$resolved" || "$checkout" == "$resolved"/* ]]; then
+    echo "build-site.sh: refusing to replace $resolved (the checkout, a parent of it, or the home directory)" >&2
+    exit 1
+  fi
+  if [[ -n "$(ls -A "$resolved")" && ! -e "$resolved/$marker" && "$resolved" != *_site ]]; then
+    echo "build-site.sh: refusing to replace $resolved: it is not empty and does not look like site build output (name it ..._site)" >&2
+    exit 1
+  fi
+fi
 
 rm -rf "$out"
 mkdir -p "$out"
@@ -34,4 +55,5 @@ cp -R "$root/site/assets" "$out/assets"
   -out "$out/changelog/index.html" \
   -site "$site_url") || { rm -rf "$out"; exit 1; }
 
+touch "$out/$marker"
 echo "Built the site in $out"
