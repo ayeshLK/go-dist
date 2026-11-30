@@ -10,27 +10,28 @@ Release archives, `SHA256SUMS`, and the `install.sh` and `uninstall.sh` scripts 
 
 and its OIDC issuer is `https://token.actions.githubusercontent.com`. The installer enforces both, checks that the signed manifest names the requested release, and verifies the archive checksum before it replaces the executable. Never weaken these checks. How to verify a release by hand, scripts included, is shown below.
 
-The one-line commands pipe a script into `bash`, so they trust that script before any signature can be checked on the pipe. They fetch it from the latest stable release (`releases/latest/download/`), never from a branch, so a change to a script reaches users only through the same signed release as the binary, which follows the process described in [Release process and its limits](#release-process-and-its-limits). The repository copies under `scripts/` are not signed; do not run them from a branch you have not read. Anyone who wants to check first should download the script from a release tag, verify its signature, read it, and run it, as shown below. Both scripts run all of their logic inside a function that is called on their last line, so a download that is cut short runs nothing, and `uninstall.sh` removes the go-dist home (the managed Go distributions and everything else under `~/.go-dist`, or `GODIST_HOME`) only when `GODIST_PURGE=1` is set explicitly, and then only if the directory carries the marker file go-dist writes when it creates its home, so a directory go-dist did not create is never purged. go-dist likewise never adopts a non-empty directory that has no marker.
+The one-line commands pipe a script into `bash`, so they trust that script before any signature can be checked on the pipe. They fetch it from the latest stable release (`releases/latest/download/`), never from a branch, so a change to a script reaches users only through the same signed release as the binary, which follows the process described in [Release process and its limits](#release-process-and-its-limits). The repository copies under `scripts/` are not signed; do not run them from a branch you have not read. Anyone who wants to check first should download the script from the latest release, verify its signature, read it, and run it, as shown below. Both scripts run all of their logic inside a function that is called on their last line, so a download that is cut short runs nothing, and `uninstall.sh` removes the go-dist home (the managed Go distributions and everything else under `~/.go-dist`, or `GODIST_HOME`) only when `GODIST_PURGE=1` is set explicitly, and then only if the directory carries the marker file go-dist writes when it creates its home, so a directory go-dist did not create is never purged. go-dist likewise never adopts a non-empty directory that has no marker.
 
 ### Verify by hand
 
 Download what you need together with its `.sig` and `.pem` files, then run:
 
 ```sh
-VERSION=v0.2.0   # the release you want
-ver="${VERSION#v}"
 identity='^https://github\.com/ayeshLK/go-dist/\.github/workflows/release\.yml@refs/heads/master$'
 issuer='https://token.actions.githubusercontent.com'
-base="https://github.com/ayeshLK/go-dist/releases/download/$VERSION"
 
-# The installer script: verify it, read it, then run it.
+# The installer script: verify it, read it, then run it. It installs the latest release.
+base="https://github.com/ayeshLK/go-dist/releases/latest/download"
 for f in install.sh install.sh.sig install.sh.pem; do curl -fsSLO "$base/$f"; done
 cosign verify-blob --signature install.sh.sig --certificate install.sh.pem \
   --certificate-identity-regexp "$identity" --certificate-oidc-issuer "$issuer" install.sh
 less install.sh
-GODIST_VERSION="$VERSION" bash install.sh
+bash install.sh
 
-# An archive and the manifest, by hand:
+# An archive and the manifest of any release, by hand:
+VERSION=vX.Y.Z   # the release to check
+ver="${VERSION#v}"
+base="https://github.com/ayeshLK/go-dist/releases/download/$VERSION"
 archive="go-dist_${ver}_linux_amd64.tar.gz"   # pick your platform
 for f in SHA256SUMS SHA256SUMS.sig SHA256SUMS.pem "$archive" "$archive.sig" "$archive.pem"; do curl -fsSLO "$base/$f"; done
 cosign verify-blob --signature SHA256SUMS.sig --certificate SHA256SUMS.pem \

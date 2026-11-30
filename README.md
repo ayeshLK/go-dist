@@ -52,11 +52,7 @@ It also adds one marked block to your shell's startup file, so `go-dist use` tak
 
 Open a new terminal, or run `source ~/.zshrc` (your file). Set `GODIST_NO_MODIFY_PROFILE=1` to leave every profile alone, or `GODIST_PROFILE=<file>` to use another file.
 
-**Update** by running the same command again. **Pin a release** with `GODIST_VERSION`:
-
-```sh
-curl -fsSL https://github.com/ayeshLK/go-dist/releases/download/v0.2.0/install.sh | GODIST_VERSION=v0.2.0 bash
-```
+**Update** by running the same command again.
 
 A piped script runs before you can read it. To verify and read it first, see [Verify by hand](SECURITY.md#verify-by-hand). To build from source instead, run `go build -o go-dist .`.
 
