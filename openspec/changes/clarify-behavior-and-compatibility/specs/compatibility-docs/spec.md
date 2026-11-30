@@ -29,7 +29,7 @@ The README SHALL state the supported operating systems and architectures (Linux 
 - **THEN** the README says it is not supported and not planned
 
 ### Requirement: Supported shells are documented
-The README SHALL name the shells `go-dist init` supports (bash, zsh, sh, fish) and the shells the installer edits a startup file for (zsh, bash, fish), and SHALL keep the two lists visibly separate. It SHALL say that `sh` (POSIX shells such as dash and ksh) gets the `PATH` step without the `go-dist` shell function, so `go-dist use` takes effect only in new shells. It SHALL say what a user of any other shell does, which is to set `PATH` by hand.
+The README SHALL name the shells `go-dist init` supports (bash, zsh, sh, fish) and the shells the installer edits a startup file for (zsh, bash, fish), and SHALL keep the two lists visibly separate. It SHALL say that `sh` (POSIX shells such as dash and ksh) gets the `PATH` step without the `go-dist` shell function, so `use`, `install`, and `uninstall` do not refresh a terminal that is already open. It SHALL say what a user of any other shell does, which is to set `PATH` by hand.
 
 #### Scenario: Reader uses a POSIX shell such as dash
 - **WHEN** a reader looks for dash or ksh

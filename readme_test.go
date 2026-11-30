@@ -233,3 +233,180 @@ func TestReadmeLinksToTheSite(t *testing.T) {
 		t.Errorf("the README does not link to the site's canonical address %s", m[1])
 	}
 }
+
+// compatibilitySection returns the README text under "## Behavior and
+// compatibility", up to the next heading.
+func compatibilitySection(t *testing.T) string {
+	t.Helper()
+	_, rest, ok := strings.Cut(readmeText(t), "\n## Behavior and compatibility\n")
+	if !ok {
+		t.Fatal("README has no Behavior and compatibility section")
+	}
+	section, _, _ := strings.Cut(rest, "\n## ")
+	return section
+}
+
+// compatibilityBullet returns the bullet that starts with the given bold lead.
+func compatibilityBullet(t *testing.T, lead string) string {
+	t.Helper()
+	for _, line := range strings.Split(compatibilitySection(t), "\n") {
+		if strings.HasPrefix(line, "- **"+lead) {
+			return line
+		}
+	}
+	t.Fatalf("the compatibility section has no %q bullet", lead)
+	return ""
+}
+
+func TestReadmeCompatibilitySectionIsLinked(t *testing.T) {
+	readme := readmeText(t)
+	if !strings.Contains(readme, "(#behavior-and-compatibility)") {
+		t.Error("the README's link row does not link to the compatibility section")
+	}
+	if !strings.Contains(compatibilitySection(t), "(docs/stability.md)") {
+		t.Error("the compatibility section does not link to docs/stability.md")
+	}
+	if _, err := os.Stat("docs/stability.md"); err != nil {
+		t.Errorf("the stability policy is missing: %v", err)
+	}
+}
+
+// fixHint matches the word "fix" as the hint carries it (a "fix:" line or a
+// "fix" JSON key), not "prefix" or "fixed".
+var fixHint = regexp.MustCompile(`(?i)\bfix\b`)
+
+func TestReadmeStatesWhatHappensWithAMissingVersion(t *testing.T) {
+	bullet := compatibilityBullet(t, "A missing version")
+	for _, want := range []string{"go-dist exec", "installs it first", "--no-install", "exits 125", "go-dist use", "never installs", "exits 3", "`fix`"} {
+		if !strings.Contains(bullet, want) {
+			t.Errorf("the missing-version bullet does not mention %q", want)
+		}
+	}
+	// The README promises neither command prints a fix hint; that stops being
+	// true the moment one is added, so run both against a missing version.
+	home := t.TempDir()
+	for _, args := range [][]string{
+		{"use", "1.99.0"},
+		{"exec", "--no-install", "1.99.0", "--", "true"},
+	} {
+		r := runDist(t, home, nil, t.TempDir(), args...)
+		if r.code == 0 {
+			t.Errorf("%v succeeded for a version that is not installed", args)
+		}
+		if fixHint.MatchString(r.stdout + r.stderr) {
+			t.Errorf("%v prints a fix hint, which the README says it does not:\n%s%s", args, r.stdout, r.stderr)
+		}
+	}
+	if r := runDist(t, home, nil, t.TempDir(), "use", "1.99.0"); r.code != 3 {
+		t.Errorf("use exits %d for a missing version, README says 3", r.code)
+	}
+	if r := runDist(t, home, nil, t.TempDir(), "exec", "--no-install", "1.99.0", "--", "true"); r.code != 125 {
+		t.Errorf("exec --no-install exits %d for a missing version, README says 125", r.code)
+	}
+}
+
+func TestReadmeStatesThePlatforms(t *testing.T) {
+	bullet := compatibilityBullet(t, "Platforms")
+	for _, want := range []string{"Linux", "macOS", "amd64", "arm64", "Windows is not supported", "not planned"} {
+		if !strings.Contains(bullet, want) {
+			t.Errorf("the platforms bullet does not mention %q", want)
+		}
+	}
+}
+
+func TestReadmeShellsMatchTheTool(t *testing.T) {
+	bullet := compatibilityBullet(t, "Shells")
+	installer, init, ok := strings.Cut(bullet, "`go-dist init`")
+	if !ok {
+		t.Fatal("the shells bullet does not separate the installer's shells from go-dist init's")
+	}
+	for _, shell := range []string{"zsh", "bash", "fish"} {
+		if !strings.Contains(installer, shell) {
+			t.Errorf("the installer part of the shells bullet does not name %s", shell)
+		}
+	}
+	if strings.Contains(installer, "`sh`") {
+		t.Error("the installer does not edit an sh startup file; the shells bullet must not say it does")
+	}
+	// The installer edits only these; init also supports the rest of
+	// supportedShells, and each of those must be named (in backticks, since "sh"
+	// is a substring of "zsh") in the init part.
+	installerShells := map[string]bool{"zsh": true, "bash": true, "fish": true}
+	for _, shell := range supportedShells {
+		if !installerShells[shell] && !strings.Contains(init, "`"+shell+"`") {
+			t.Errorf("go-dist init supports %s, which the init part of the shells bullet does not name", shell)
+		}
+	}
+	for shell := range installerShells {
+		if !isSupportedShell(shell) {
+			t.Errorf("the installer edits %s's startup file, but go-dist init does not support it", shell)
+		}
+	}
+	for _, want := range []string{"dash", "ksh", "no `go-dist` function", "nushell", "PowerShell", "not supported"} {
+		if !strings.Contains(bullet, want) {
+			t.Errorf("the shells bullet does not mention %q", want)
+		}
+	}
+	// What the README says sh lacks must be what the code does.
+	if code, err := shellInitCode("sh", "/b", "/e"); err != nil || strings.Contains(code, "go-dist()") || strings.Contains(code, "function go-dist") {
+		t.Errorf("sh init code defines a go-dist function, or failed: %v", err)
+	}
+	if code, err := shellInitCode("bash", "/b", "/e"); err != nil || !strings.Contains(code, "go-dist") {
+		t.Errorf("bash init code lost its go-dist function: %v", err)
+	}
+	// Each installer shell has a profile row in the README table.
+	for _, want := range []string{"~/.zshrc", "~/.bashrc", "go-dist.fish"} {
+		if !strings.Contains(readmeText(t), want) {
+			t.Errorf("the install table no longer lists %s", want)
+		}
+	}
+}
+
+func TestReadmeStatesTheStabilityPolicy(t *testing.T) {
+	bullet := compatibilityBullet(t, "Before 1.0")
+	for _, want := range []string{"exit statuses", "`schema`", "MCP tool names", "BREAKING CHANGES", "(docs/stability.md)"} {
+		if !strings.Contains(bullet, want) {
+			t.Errorf("the stability bullet does not mention %q", want)
+		}
+	}
+	b, err := os.ReadFile("docs/stability.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy := string(b)
+	for _, want := range []string{"BREAKING CHANGE:", "go_dist_go", "a call that worked before now fails"} {
+		if !strings.Contains(policy, want) {
+			t.Errorf("docs/stability.md does not mention %q", want)
+		}
+	}
+	// Every MCP tool the policy names must exist.
+	for _, tool := range []string{"go_dist_status", "go_dist_list", "go_dist_install", "go_dist_go", "go_dist_use", "go_dist_uninstall"} {
+		if !strings.Contains(policy, tool) {
+			t.Errorf("docs/stability.md does not list the MCP tool %s", tool)
+		}
+	}
+	defined := map[string]bool{}
+	for _, tl := range mcpAllTools("", "") {
+		defined[tl.name] = true
+	}
+	for _, m := range regexp.MustCompile("`(go_dist_[a-z]+)`").FindAllStringSubmatch(policy, -1) {
+		if !defined[m[1]] {
+			t.Errorf("the policy lists %s, which the server does not define", m[1])
+		}
+	}
+	contributing := string(mustRead(t, "CONTRIBUTING.md"))
+	for _, want := range []string{"(docs/stability.md)", "`BREAKING CHANGE:`", "compare the release pull request's changelog"} {
+		if !strings.Contains(contributing, want) {
+			t.Errorf("CONTRIBUTING.md does not mention %q", want)
+		}
+	}
+}
+
+func mustRead(t *testing.T, name string) []byte {
+	t.Helper()
+	b, err := os.ReadFile(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}

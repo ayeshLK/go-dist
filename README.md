@@ -6,7 +6,7 @@
 
 [![Latest release](https://img.shields.io/github/v/release/ayeshLK/go-dist)](https://github.com/ayeshLK/go-dist/releases/latest) [![CI](https://github.com/ayeshLK/go-dist/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/ayeshLK/go-dist/actions/workflows/ci.yml) [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
-[Website](https://ayeshlk.github.io/go-dist/) · [Install](#install) · [Quick start](#quick-start) · [Per-project versions](#per-project-versions) · [For agents](#for-agents) · [Troubleshooting](#troubleshooting) · [Uninstall](#uninstall) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)
+[Website](https://ayeshlk.github.io/go-dist/) · [Install](#install) · [Quick start](#quick-start) · [Per-project versions](#per-project-versions) · [For agents](#for-agents) · [Compatibility](#behavior-and-compatibility) · [Troubleshooting](#troubleshooting) · [Uninstall](#uninstall) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)
 
 </div>
 
@@ -104,6 +104,13 @@ go-dist mcp
 Distinct exit statuses and a `schema` number in every JSON object keep results predictable. [AGENTS.md](AGENTS.md) has the details.
 
 > **`go_dist_go` is off until you run `go-dist mcp --enable go`, and it is not a sandbox.** It accepts only `go build`, `test`, `vet`, `list`, `fmt`, `doc`, and a few read-only commands, with a fixed set of flags, inside one directory (`--execution-root`, default the server's working directory). It refuses `go run`, `go generate`, `go get`, and every flag that runs a program. But `go test` and `go build` run the project's code with the server's whole environment, including tokens and cloud credentials, so an agent that can write files can run code through it. Don't auto-approve it in your MCP client. [AGENTS.md](AGENTS.md) has the details.
+
+## Behavior and compatibility
+
+- **A missing version.** `go-dist exec 1.25.0 -- ...` installs it first, verified like `go-dist install`; with `--no-install` it exits 125 instead. `go-dist use 1.25.0` never installs: it exits 3, so run `go-dist install` first. Neither prints a `fix` hint; `go-dist status --json` carries the `fix` fields.
+- **Platforms.** Linux and macOS, on amd64 and arm64. Windows is not supported and not planned.
+- **Shells.** The installer edits the startup file of zsh, bash, and fish (the table above). `go-dist init` also supports `sh`, meaning POSIX shells such as dash and ksh: it puts the managed `go` on `PATH` but defines no `go-dist` function, so `use`, `install`, and `uninstall` do not refresh a terminal that is already open. Other shells, such as nushell and PowerShell, are not supported; put `~/.go-dist/bin` on `PATH` yourself.
+- **Before 1.0.** go-dist is 0.x. Within a minor version, commands and flags, exit statuses, the JSON `schema` number, and MCP tool names keep working; a break raises the minor number and is listed under **BREAKING CHANGES** in the [changelog](CHANGELOG.md). Defaults can change with a changelog note. The [stability policy](docs/stability.md) has the details.
 
 ## Troubleshooting
 

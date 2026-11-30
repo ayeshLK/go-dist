@@ -678,3 +678,50 @@ func TestSiteBuildScriptAcceptsBuildOutputDirectories(t *testing.T) {
 		t.Fatalf("rebuilding a directory with the build marker: %v\n%s", err, out)
 	}
 }
+
+// The hero states the supported platforms and shells and points at the README's
+// compatibility section and the stability policy; what it says has to match the
+// README and the tool.
+func TestSiteStatesPlatformsShellsAndCompatibility(t *testing.T) {
+	hero := siteHero(t, siteFile(t, siteHome))
+	text := strings.Join(siteLines(hero), " ")
+	for _, want := range []string{"Linux and macOS, amd64 and arm64", "Windows is not supported"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("the hero does not say %q", want)
+		}
+	}
+	for _, shell := range supportedShells {
+		if !strings.Contains(text, shell) {
+			t.Errorf("go-dist init supports %s, which the hero does not name", shell)
+		}
+	}
+	if !strings.Contains(text, "sh (PATH only, no go-dist function)") {
+		t.Error("the hero lists sh without saying it gets PATH only")
+	}
+	if !strings.Contains(text, "installer edits the zsh, bash, and fish startup files") {
+		t.Error("the hero does not separate the installer's shells from the ones go-dist init supports")
+	}
+
+	// Same claims as the README's platforms and shells bullets.
+	readme := compatibilityBullet(t, "Platforms") + compatibilityBullet(t, "Shells")
+	for _, want := range []string{"Linux", "macOS", "amd64", "arm64", "Windows is not supported"} {
+		if !strings.Contains(readme, want) || !strings.Contains(text, want) {
+			t.Errorf("the README and the hero must both say %q", want)
+		}
+	}
+
+	for _, href := range []string{
+		`href="https://github.com/ayeshLK/go-dist#behavior-and-compatibility"`,
+		`href="https://github.com/ayeshLK/go-dist/blob/master/docs/stability.md"`,
+	} {
+		if !strings.Contains(hero, href) {
+			t.Errorf("the hero lacks a link with %s", href)
+		}
+	}
+	if !strings.Contains(readmeText(t), "\n## Behavior and compatibility\n") {
+		t.Error("the hero links to the README's compatibility section, which does not exist")
+	}
+	if _, err := os.Stat("docs/stability.md"); err != nil {
+		t.Errorf("the hero links to docs/stability.md, which is not in the repository: %v", err)
+	}
+}
