@@ -6,7 +6,7 @@
 
 [![Latest release](https://img.shields.io/github/v/release/ayeshLK/go-dist)](https://github.com/ayeshLK/go-dist/releases/latest) [![CI](https://github.com/ayeshLK/go-dist/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/ayeshLK/go-dist/actions/workflows/ci.yml) [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
-[Install](#install) · [Quick start](#quick-start) · [Per-project versions](#per-project-versions) · [For agents](#for-agents) · [Troubleshooting](#troubleshooting) · [Uninstall](#uninstall) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)
+[Website](https://ayeshlk.github.io/go-dist/) · [Install](#install) · [Quick start](#quick-start) · [Per-project versions](#per-project-versions) · [For agents](#for-agents) · [Troubleshooting](#troubleshooting) · [Uninstall](#uninstall) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)
 
 </div>
 

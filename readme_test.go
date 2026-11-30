@@ -215,3 +215,19 @@ func TestReadmeWarnsThatGoDistGoRunsArbitraryCode(t *testing.T) {
 		}
 	}
 }
+
+// The README points at the project site, and the address must be the one the
+// site declares as its own, so the two cannot drift apart.
+func TestReadmeLinksToTheSite(t *testing.T) {
+	home, err := os.ReadFile("site/index.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`<link rel="canonical" href="([^"]+)">`).FindSubmatch(home)
+	if m == nil {
+		t.Fatal("site/index.html declares no canonical address")
+	}
+	if want := "](" + string(m[1]) + ")"; !strings.Contains(readmeText(t), want) {
+		t.Errorf("the README does not link to the site's canonical address %s", m[1])
+	}
+}
