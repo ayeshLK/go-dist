@@ -259,6 +259,36 @@ Example:
 `,
 	},
 	{
+		name:    "mcp",
+		usage:   "mcp [--enable use,uninstall]",
+		summary: "Serve go-dist's tools to an MCP client over stdio",
+		page: `Usage:
+  go-dist mcp [--enable use,uninstall]
+
+Serves go-dist's tools to a Model Context Protocol client over standard input
+and output, so an agent can discover them and call them with typed results. It
+speaks the handshake protocol versions (2024-11-05 to 2025-11-25) and the
+stateless 2026-07-28 one.
+
+Notes:
+  - On by default: go_dist_status and go_dist_list (read-only), go_dist_install
+    (adds a version, never changes the default), and go_dist_go (runs the
+    chosen version's go). --enable adds go_dist_use and go_dist_uninstall, which
+    change shared state.
+  - Standard output carries only protocol messages; everything else goes to
+    standard error. The server opens no network port. When its input closes,
+    or it gets SIGINT or SIGTERM, it stops every command it started and exits.
+  - go_dist_go runs arbitrary code as you (go run, go test, go generate), with
+    the server's whole environment and in any directory you name. Do not
+    auto-approve it.
+  - Configure a client with the command "go-dist" and the arguments ["mcp"].
+
+Example:
+  go-dist mcp
+  go-dist mcp --enable use,uninstall
+`,
+	},
+	{
 		name:    "help",
 		usage:   "help [command]",
 		summary: "Show help for go-dist or for one command",

@@ -46,3 +46,30 @@ It is read-only. It reports the installed versions and the default, which `go` a
 ## JSON
 
 `go-dist list --json`, `go-dist version --json`, and `go-dist status --json` print one JSON object on standard output and nothing else there; warnings and errors go to standard error. The object carries `"schema": 1`. Fields are only added within a schema number; removing or changing one means a new number and a changelog entry. `list` reports `available_status` (`ok`, `offline`, or `unreachable`) so you know whether to retry.
+
+## MCP server
+
+If your client speaks the Model Context Protocol, run go-dist as an MCP server instead of shelling out. It serves the tools over standard input and output (no network port) and speaks both the handshake protocol versions (2024-11-05 to 2025-11-25) and the stateless 2026-07-28 one. Configure the client with the command `go-dist` and the arguments `["mcp"]`:
+
+```json
+{ "mcpServers": { "go-dist": { "command": "go-dist", "args": ["mcp"] } } }
+```
+
+Tools on by default:
+
+| Tool | What it does |
+|---|---|
+| `go_dist_status` | Read-only report, like `go-dist status --json`. It starts `go env GOVERSION` from `PATH` but changes nothing in go-dist's state. |
+| `go_dist_list` | Installed versions and, unless `offline`, the releases available (reaches go.dev). |
+| `go_dist_install` | Installs a version without changing the default. Progress is reported when you send a progress token. |
+| `go_dist_go` | Runs the chosen version's `go` with the arguments you give. It never installs a missing version: call `go_dist_install` first. |
+
+`go-dist mcp --enable use,uninstall` also offers `go_dist_use` (changes the machine-wide default) and `go_dist_uninstall` (deletes a version). Both are off by default because they change shared state; prefer `go_dist_go`.
+
+What to know before approving them:
+
+- **`go_dist_go` is arbitrary code execution as the user.** `go run`, `go test`, `go generate`, `go build -toolexec`, `go vet -vettool`, and `go env -w` start arbitrary programs or change the Go environment. The command inherits the server's whole environment (tokens, `SSH_AUTH_SOCK`, cloud credentials), and `dir` may be any absolute path (the `roots` capability is not implemented). Do not auto-approve it.
+- A failing command is returned as a result marked as an error, with its exit status and output (each stream is capped at 1 MiB; pass a `timeout_seconds` that fits your client's request timeout, default 600, maximum 3600).
+- Bad arguments are error results you can read and correct; only unparseable input, unknown methods, and unknown tool names are protocol errors.
+- Standard output carries only protocol messages. When the input closes, or the server gets SIGINT or SIGTERM, it stops every command it started. If the server is killed with SIGKILL, Linux stops the `go` process it started, but processes `go` itself started (a test binary, for example) can keep running; macOS has no equivalent, so even `go` can be left running there.
+- The server refuses `go_dist_uninstall` of a version one of its own `go_dist_go` calls is running. Uninstalling a version another process is running is unsupported.

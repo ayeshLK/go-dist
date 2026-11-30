@@ -175,6 +175,8 @@ func runContext(ctx context.Context, args []string, out, errOut io.Writer, pathE
 		return statusCommand(args[1:], out, pathEnv)
 	case "exec":
 		return execCommand(ctx, args[1:], errOut, pathEnv)
+	case "mcp":
+		return mcpCommand(ctx, args[1:], os.Stdin, out, errOut, pathEnv)
 	case "use":
 		if len(args) != 2 {
 			return usageError("usage: go-dist use <version>")
@@ -253,22 +255,41 @@ func listCommand(store *store, offline bool, out, errOut io.Writer) error {
 // listCommandOpts is listCommand with the choice of the JSON form, which prints
 // the same values as one object on out, with every warning still on errOut.
 func listCommandOpts(store *store, offline, asJSON bool, out, errOut io.Writer) error {
-	installed, err := store.installedNames()
+	installed, active, status, remote, err := listData(store, offline, errOut)
 	if err != nil {
 		return err
 	}
-	active := store.active()
-	status := "offline"
-	var remote *remoteView
+	if asJSON {
+		return writeJSON(out, buildListJSON(installed, active, status, remote))
+	}
+	_, err = io.WriteString(out, renderList(installed, active, remote))
+	return err
+}
+
+// listData gathers what list reports: the installed versions, the default, and
+// unless offline the available releases, with status saying how that went
+// ("ok", "offline", or "unreachable", the last with a warning on errOut). It
+// treats a go-dist home that does not exist as holding nothing, so a read-only
+// caller can use it without creating the home. The CLI and the MCP tool share it.
+func listData(store *store, offline bool, errOut io.Writer) (installed []string, active, status string, remote *remoteView, err error) {
+	installed, err = store.installedNames()
+	if err != nil {
+		if !os.IsNotExist(err) {
+			return nil, "", "", nil, err
+		}
+		installed, err = nil, nil
+	}
+	active = store.active()
+	status = "offline"
 	if !offline {
 		status = "ok"
 		deadline := store.listDeadline
 		if deadline == 0 {
 			deadline = listReleaseTimeout
 		}
-		releases, err := store.releaseListWithin(deadline)
-		if err != nil {
-			fmt.Fprintf(errOut, "warning: could not fetch the available releases from go.dev: %v (use --offline to skip this)\n", err)
+		releases, rerr := store.releaseListWithin(deadline)
+		if rerr != nil {
+			fmt.Fprintf(errOut, "warning: could not fetch the available releases from go.dev: %v (use --offline to skip this)\n", rerr)
 			status = "unreachable"
 		} else {
 			groups, anyStable := availableGroups(releases, runtime.GOOS, runtime.GOARCH, installed)
@@ -276,11 +297,7 @@ func listCommandOpts(store *store, offline, asJSON bool, out, errOut io.Writer) 
 			remote = &remoteView{Groups: groups, AnyStable: anyStable, Latest: latest, GOOS: runtime.GOOS, GOARCH: runtime.GOARCH}
 		}
 	}
-	if asJSON {
-		return writeJSON(out, buildListJSON(installed, active, status, remote))
-	}
-	_, err = io.WriteString(out, renderList(installed, active, remote))
-	return err
+	return installed, active, status, remote, nil
 }
 
 // buildListJSON assembles the --json form of list from the same values the text

@@ -98,7 +98,13 @@ go-dist exec 1.25.0 -- go test ./...
 go-dist status --for exec --json
 ```
 
-`go-dist` exits with distinct statuses and prints JSON with a schema number. [AGENTS.md](AGENTS.md) has the details.
+`go-dist` exits with distinct statuses and prints JSON with a schema number. A client that speaks the Model Context Protocol can run it as a server instead (over stdio, with no network port):
+
+```sh
+go-dist mcp
+```
+
+[AGENTS.md](AGENTS.md) has the details, including the tools and why `go_dist_go` needs care.
 
 ## Troubleshooting
 

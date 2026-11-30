@@ -23,7 +23,7 @@ Defines how go-dist serves its tools to a client that speaks the Model Context P
 
 #### Scenario: The server is killed
 - **WHEN** the server is killed without a chance to clean up
-- **THEN** on Linux the kernel stops the commands it started, and on other systems that is not guaranteed and is documented
+- **THEN** on Linux the kernel stops the `go` process the server started, though processes `go` itself started (a test binary, for example) are reparented and can survive; on other systems even that is not guaranteed; both limits are documented
 
 #### Scenario: Ids are echoed exactly
 - **WHEN** a client sends requests with a string id and with an integer id too large for a float
@@ -41,24 +41,55 @@ Defines how go-dist serves its tools to a client that speaks the Model Context P
 - **WHEN** the client calls an unknown method, or `mcp` is given an unknown flag
 - **THEN** a method error response is returned for the first, and a usage error with exit status 2 for the second
 
-### Requirement: Handshake and protocol version
-The server SHALL negotiate the protocol version (the client's own when supported), declare only the `tools` capability, answer only `initialize` and `ping` before initialization, and send annotations and structured content only to sessions whose version defines them, always mirroring a result as a text content block.
+### Requirement: Both protocol eras are served
+The server SHALL serve the handshake era (`2024-11-05`, `2025-03-26`, `2025-06-18`, `2025-11-25`) and the stateless era (`2026-07-28`) from one process, choosing the era from how the client opens: an `initialize` request selects the handshake era, and a request that carries the protocol version in `params._meta` is served statelessly with no handshake. It SHALL declare only the `tools` capability.
 
-#### Scenario: A supported version
-- **WHEN** the client sends `initialize` with a protocol version the server supports
+#### Scenario: A handshake-era client
+- **WHEN** a client sends `initialize` with a protocol version the server supports
 - **THEN** the response names that version, declares the `tools` capability, and gives `go-dist` and its version as the server
 
-#### Scenario: An unsupported version
-- **WHEN** the client requests a version the server does not support
-- **THEN** the response names the latest version the server supports, and the client may continue or disconnect
+#### Scenario: A newer version than the handshake era knows
+- **WHEN** a client sends `initialize` requesting `2026-07-28` or an unknown version
+- **THEN** the response names the newest handshake-era version the server supports, and the client may continue or disconnect
+
+#### Scenario: A stateless-era client discovers the server
+- **WHEN** a client sends `server/discover` with `io.modelcontextprotocol/protocolVersion` set to `2026-07-28` in `_meta`
+- **THEN** the result has `resultType` `complete`, the supported versions, the `tools` capability, the server's name and version in `_meta`, `ttlMs`, and `cacheScope`
+
+#### Scenario: A stateless request without a handshake
+- **WHEN** a client sends `tools/list` with the required `_meta` fields and no earlier `initialize`
+- **THEN** the tools are listed
+
+#### Scenario: Missing metadata
+- **WHEN** a request in the stateless era lacks a required `_meta` field
+- **THEN** the server answers with an invalid-params error
+
+#### Scenario: An unsupported stateless version
+- **WHEN** a request's `_meta` names a protocol version the server does not support
+- **THEN** the server answers with error `-32022` whose data lists the supported versions and the requested one
+
+#### Scenario: A handshake-era request before initialization
+- **WHEN** a client sends `tools/list` without `_meta` and before `initialize`
+- **THEN** the server answers with an error and does not list tools
+
+#### Scenario: Both eras on one process
+- **WHEN** one client opens with `initialize` and another process-wide request arrives with `_meta`
+- **THEN** each is served by the rules of its own era and neither breaks the other
+
+### Requirement: Results follow the session's protocol version
+The server SHALL send tool annotations only where the session's version defines them (from `2025-03-26`), structured content only from `2025-06-18`, and in the stateless era also `resultType` on every result and `ttlMs` and `cacheScope` on `tools/list`, always mirroring a result as a text content block.
 
 #### Scenario: The oldest supported version
-- **WHEN** a client negotiates the oldest supported protocol version and lists and calls tools
+- **WHEN** a client negotiates `2024-11-05` and lists and calls tools
 - **THEN** results arrive as text content blocks and the response carries no fields that version does not define
 
-#### Scenario: A request before initialization
-- **WHEN** the client calls `tools/list` before `initialize`
-- **THEN** the server answers with an error and does not list tools
+#### Scenario: A mid-era version
+- **WHEN** a client negotiates `2025-03-26`
+- **THEN** tools carry annotations and results carry no structured content
+
+#### Scenario: The stateless era
+- **WHEN** a client calls `tools/list` and `tools/call` with the stateless `_meta`
+- **THEN** every result carries `resultType` `complete`, the list carries `ttlMs` and `cacheScope`, and results carry structured content and annotations
 
 ### Requirement: Tools are discoverable
 `tools/list` SHALL return every enabled tool with its name, a description, and a JSON Schema for its input, and SHALL describe each tool's effects honestly: read-only or not, destructive or not, and whether it reaches outside the machine. The tools on by default are `go_dist_status`, `go_dist_list`, `go_dist_install`, and `go_dist_go`; `go_dist_use` and `go_dist_uninstall` SHALL be listed and callable only when enabled with `--enable`.
