@@ -11,4 +11,4 @@
 ## 2. Verification
 
 - [x] 2.1 Run `go test ./...` (this covers `readme_test.go` and `help_test.go`) and `make check`, and render the README and the new document to read them once as a user would.
-- [ ] 2.2 Push the feature branch and open a pull request targeting `master` with a `docs:` title. Verify all CI jobs pass and record the PR URL in the handoff.
+- [x] 2.2 Push the feature branch and open a pull request targeting `master` with a `docs:` title. Verify all CI jobs pass and record the PR URL in the handoff (https://github.com/ayeshLK/go-dist/pull/87).
