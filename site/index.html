@@ -117,15 +117,21 @@ Using Go 1.25.0 as the machine-wide default (was 1.26.2)</span>
         <div class="term-wrap">
 <pre><code class="term-text"><span class="p">$</span> <span class="c">go-dist exec 1.25.0 -- go test ./...</span>
 <span class="o">ok  	example.com/app	0.412s</span>
+<span class="p">$</span> <span class="c">go-dist exec 1.26.2 -- go version</span>
+<span class="o">go version go1.26.2 darwin/arm64</span>
 <span class="p">$</span> <span class="c">go-dist status --for exec --json</span>
 <span class="o">{
   "schema": 1,
   "ok": true,
   "default": "1.26.2",
-  "installed": ["1.25.0", "1.26.2"],
-  "project": { "requires": "1.25.0", "installed": true, "fix": null },
   ...
+  "project": {
+    "requires": "1.25.0",
+    "installed": true,
+    "fix": null
+  }
 }</span>
+<span class="p">$</span> 
 </code></pre>
         </div>
       </figure>

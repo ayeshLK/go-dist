@@ -127,6 +127,7 @@ h3 { font-size: 1.05rem; }
 .cmd pre { margin: 0; padding: 0.8rem 1rem; flex: 1 1 auto; min-width: 0; overflow-x: auto; color: var(--term-text); white-space: pre; }
 .cmd pre::before { content: "$ "; color: var(--term-prompt); user-select: none; }
 .cmd.plain pre::before { content: none; }
+.cmd + .table-scroll { margin-top: 1rem; }
 .copy {
   flex: none; border: 0; border-left: 1px solid var(--border); background: transparent;
   color: var(--accent); font: 600 0.85rem var(--mono); padding: 0 1rem; cursor: pointer; border-radius: 0 8px 8px 0;
@@ -153,9 +154,14 @@ h3 { font-size: 1.05rem; }
 }
 
 /* Two-column feature rows */
-.split { display: grid; grid-template-columns: 1fr 1fr; gap: 2rem; align-items: start; }
+/* The two columns end on the same line: the grid stretches both, and the terminal
+   fills its column, so the heights match at every width without counting lines. */
+.split { display: grid; grid-template-columns: 1fr 1fr; gap: 2rem; align-items: stretch; }
 .split > * { min-width: 0; }
-.points { list-style: none; padding: 0; margin: 1rem 0 0; display: grid; gap: 0.9rem; }
+.split .term { margin: 0; display: flex; flex-direction: column; }
+.split .term-wrap { flex: 1; display: flex; }
+.split .term-wrap > pre:not(.term-anim) { flex: 1; min-width: 0; }
+.points { list-style: none; padding: 0; margin: 0; display: grid; gap: 0.9rem; align-content: start; }
 .points li { padding-left: 1.1rem; border-left: 2px solid var(--accent); }
 .points strong { display: block; }
 .points span { color: var(--muted); }
