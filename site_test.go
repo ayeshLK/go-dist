@@ -125,6 +125,38 @@ func TestSiteCommandsHaveHelpPages(t *testing.T) {
 	}
 }
 
+// The developers transcript is three commands: install, check, switch. Its
+// output is copied from the README, so it cannot drift from what the tool
+// prints, and `use` is only shown on a version the transcript has already
+// made available (the install output says 1.26.2 was the default before).
+func TestSiteDevelopersTranscript(t *testing.T) {
+	section := siteSection(t, siteFile(t, siteHome), "for-developers")
+	var cmds []string
+	for _, m := range regexp.MustCompile(`<span class="c">([^<]*)</span>`).FindAllStringSubmatch(section, -1) {
+		cmds = append(cmds, html.UnescapeString(m[1]))
+	}
+	want := []string{"go-dist install 1.25.0", "go version", "go-dist use 1.26.2"}
+	if strings.Join(cmds, "|") != strings.Join(want, "|") {
+		t.Errorf("the developers transcript runs %q, want %q", cmds, want)
+	}
+	readme := readmeText(t)
+	outputs := 0
+	for _, m := range regexp.MustCompile(`(?s)<span class="o">(.*?)</span>`).FindAllStringSubmatch(section, -1) {
+		for _, line := range strings.Split(html.UnescapeString(m[1]), "\n") {
+			if line = strings.TrimSpace(line); line == "" {
+				continue
+			}
+			outputs++
+			if !strings.Contains(readme, line) {
+				t.Errorf("the developers transcript shows %q, which the README does not; the sample output must be what the tool prints", line)
+			}
+		}
+	}
+	if outputs < 4 {
+		t.Errorf("the transcript shows %d output lines; this test would pass for nothing", outputs)
+	}
+}
+
 func TestSiteHeroHeading(t *testing.T) {
 	page := siteFile(t, siteHome)
 	m := regexp.MustCompile(`(?s)<h1[^>]*>(.*?)</h1>`).FindStringSubmatch(page)

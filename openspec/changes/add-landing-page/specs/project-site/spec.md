@@ -44,11 +44,11 @@ The hero SHALL address developers and agents together, with one entry point for 
 - **THEN** both entry points are visible without scrolling
 
 ### Requirement: Demonstrated usage
-The "for developers" section SHALL show a terminal transcript that installs two Go versions, switches between them, and shows `go version` changing. The "for agents" section SHALL show `go-dist exec` and the MCP server configuration.
+The "for developers" section SHALL show a short terminal transcript of three commands: installing a Go version, checking it with `go version`, and switching to another installed version with `go-dist use`. The "for agents" section SHALL show `go-dist exec` and the MCP server configuration.
 
 #### Scenario: Developer transcript
 - **WHEN** a visitor views the "for developers" section
-- **THEN** it shows `go-dist install`, `go-dist use`, and the `go version` output for more than one Go version
+- **THEN** it shows `go-dist install`, `go version`, and `go-dist use`, in that order, each with its output, and the output is what the tool prints
 
 #### Scenario: Agent demonstration
 - **WHEN** a visitor views the "for agents" section
