@@ -117,6 +117,8 @@ h3 { font-size: 1.05rem; }
 .door-text { display: block; color: var(--muted); font-size: 0.95rem; }
 .door:hover .door-text { color: var(--text); }
 
+.install-intro { margin: 0 0 0.6rem; font-weight: 600; }
+
 /* Commands and transcripts */
 .cmd {
   display: flex; align-items: stretch; max-width: 100%;

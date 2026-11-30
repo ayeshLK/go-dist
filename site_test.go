@@ -74,6 +74,18 @@ func siteSection(t *testing.T, page, id string) string {
 	return section
 }
 
+// siteHero returns the markup of the hero, which opens the page and carries the
+// install block.
+func siteHero(t *testing.T, page string) string {
+	t.Helper()
+	_, rest, ok := strings.Cut(page, `<section class="hero"`)
+	if !ok {
+		t.Fatal("the home page has no hero section")
+	}
+	hero, _, _ := strings.Cut(rest, "</section>")
+	return hero
+}
+
 // siteCommands returns every go-dist command line shown on the page, as its
 // fields after "go-dist" (an optional "$ " prompt is dropped).
 func siteCommands(page string) [][]string {
@@ -126,30 +138,48 @@ func TestSiteHeroHeading(t *testing.T) {
 }
 
 // go-dist use changes the machine-wide default and the installer edits a shell
-// startup file, so neither the hero nor the install section may promise that
-// nothing changes.
+// startup file, so the hero may not promise that nothing changes.
 func TestSiteMakesNoBlanketNothingChangesClaim(t *testing.T) {
-	page := siteFile(t, siteHome)
-	hero, _, _ := strings.Cut(page, `<section id="problem"`)
-	text := strings.ToLower(strings.Join(siteLines(hero+siteSection(t, page, "install")), " "))
+	text := strings.ToLower(strings.Join(siteLines(siteHero(t, siteFile(t, siteHome))), " "))
 	for _, phrase := range []string{"change nothing", "changes nothing", "nothing changes", "no system changes", "touches nothing", "leaves everything"} {
 		if strings.Contains(text, phrase) {
-			t.Errorf("the hero or install section says %q, which is not true of go-dist use or the installer", phrase)
+			t.Errorf("the hero says %q, which is not true of go-dist use or the installer", phrase)
 		}
 	}
 }
 
-func TestSiteInstallSection(t *testing.T) {
+// The install block is the hero's: a line to run, the command, the
+// prerequisites, and a link to the README for what the installer does.
+func TestSiteHeroInstallBlock(t *testing.T) {
 	page := siteFile(t, siteHome)
-	section := siteSection(t, page, "install")
-	text := strings.Join(siteLines(section), " ")
-	for _, want := range []string{"bash", "curl", "cosign", "startup file", "GODIST_NO_MODIFY_PROFILE=1"} {
+	hero := siteHero(t, page)
+	text := strings.Join(siteLines(hero), " ")
+	for _, want := range []string{"Run this to install go-dist", "Linux", "macOS", "amd64", "arm64", "bash", "curl", "cosign"} {
 		if !strings.Contains(text, want) {
-			t.Errorf("the install section does not mention %q", want)
+			t.Errorf("the hero's install block does not mention %q", want)
 		}
 	}
-	if !strings.Contains(readmeText(t), "GODIST_NO_MODIFY_PROFILE=1") {
-		t.Error("the site names GODIST_NO_MODIFY_PROFILE=1 but the README does not")
+	intro, command, needs := strings.Index(hero, "Run this to install go-dist"), strings.Index(hero, "install.sh | bash"), strings.Index(hero, "Needs <code>bash</code>")
+	if intro < 0 || command < intro || needs < command {
+		t.Errorf("the install block must read: the line to run (%d), the command (%d), then the prerequisites (%d)", intro, command, needs)
+	}
+	if !strings.Contains(hero, `href="https://github.com/ayeshLK/go-dist#install"`) {
+		t.Error("the hero must link to the README's install section")
+	}
+	if strings.Contains(page, `id="install"`) {
+		t.Error("the install block lives in the hero; there is no separate install section")
+	}
+
+	// The link is the page's only word on what the installer does, so the README
+	// it points to must still say it.
+	readme := readmeText(t)
+	if !strings.Contains(readme, "\n## Install\n") {
+		t.Error("the hero links to the README's Install section, which does not exist")
+	}
+	for _, want := range []string{"startup file", "GODIST_NO_MODIFY_PROFILE=1"} {
+		if !strings.Contains(readme, want) {
+			t.Errorf("the README's install section no longer mentions %q, which the hero relies on for what the installer does", want)
+		}
 	}
 }
 
@@ -181,8 +211,11 @@ func TestSiteInstallCommandMatchesReadme(t *testing.T) {
 			t.Errorf("the site's install command is %q, but the README's is %q", cmd, want)
 		}
 	}
-	if n < 2 {
-		t.Errorf("found %d install commands on the home page, want one in the hero and one in the install section", n)
+	if n != 1 {
+		t.Errorf("found %d install commands on the home page, want exactly one, in the hero", n)
+	}
+	if !strings.Contains(siteHero(t, page), "install.sh") {
+		t.Error("the install command is not in the hero")
 	}
 }
 
@@ -252,7 +285,7 @@ func TestSiteTrustSectionClaimsOnlyWhatSecurityMdDoes(t *testing.T) {
 
 func TestSiteSectionOrderAndAnchors(t *testing.T) {
 	page := siteFile(t, siteHome)
-	order := []string{"top", "problem", "for-developers", "for-agents", "install", "trust"}
+	order := []string{"top", "problem", "for-developers", "for-agents", "trust"}
 	last := -1
 	for _, id := range order {
 		at := strings.Index(page, `<section`+sectionAttrs(page, id))

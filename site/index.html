@@ -54,8 +54,9 @@
       </a>
     </div>
 
+    <p class="install-intro">Run this to install go-dist:</p>
     <div class="cmd"><pre><code>curl -fsSL https://github.com/ayeshLK/go-dist/releases/latest/download/install.sh | bash</code></pre></div>
-    <p class="lede">Linux and macOS, amd64 and arm64. Needs <code>bash</code>, <code>curl</code>, and <code>cosign</code>. <a href="#install">Details below</a>.</p>
+    <p class="lede">Linux and macOS, amd64 and arm64. Needs <code>bash</code>, <code>curl</code>, and <code>cosign</code>. What the installer does, and how to update or uninstall, is in the <a href="https://github.com/ayeshLK/go-dist#install">README</a>.</p>
   </div>
 </section>
 
@@ -150,18 +151,6 @@ Using Go 1.25.0 as the machine-wide default (was 1.26.2)</span>
       </div>
     </div>
     <p class="note"><strong>Care with <code>go_dist_go</code>.</strong> It runs arbitrary code as you: <code>go run</code>, <code>go test</code>, and <code>go generate</code> all start programs. Don't auto-approve it. The <a href="https://github.com/ayeshLK/go-dist/blob/master/AGENTS.md">agent reference</a> explains why.</p>
-  </div>
-</section>
-
-<section id="install" aria-labelledby="install-title">
-  <div class="wrap">
-    <h2 id="install-title">Install</h2>
-    <div class="cmd"><pre><code>curl -fsSL https://github.com/ayeshLK/go-dist/releases/latest/download/install.sh | bash</code></pre></div>
-    <ul class="points">
-      <li><strong>Needs <code>bash</code>, <code>curl</code>, and <code>cosign</code>.</strong><span>The script picks your platform (Linux or macOS, amd64 or arm64), verifies the signature and checksum, and installs <code>go-dist</code> into <code>~/.local/bin</code>.</span></li>
-      <li><strong>It edits your shell startup file.</strong><span>The installer adds one marked block, so <code>go-dist use</code> takes effect in the terminal you are in. Set <code>GODIST_NO_MODIFY_PROFILE=1</code> to leave every profile alone.</span></li>
-      <li><strong>Update by running it again.</strong><span>A piped script runs before you can read it; to verify and read it first, see <a href="https://github.com/ayeshLK/go-dist/blob/master/SECURITY.md#verify-by-hand">Verify by hand</a>. The <a href="https://github.com/ayeshLK/go-dist#install">README</a> covers pinning a release and uninstalling.</span></li>
-    </ul>
   </div>
 </section>
 

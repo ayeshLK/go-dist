@@ -7,8 +7,8 @@ go-dist has no public face beyond the repository README. A visitor can't see wha
 ## What Changes
 
 - Add a static, hand-written project site in `site/`, dark and terminal-native, with the theme following the system setting and a layout that works down to phone width.
-- Home page sections, in order: hero (split into a "for you" door and a "for your agents" door), problem, for you, for agents, install, trust, footer. No stats or social-proof wall.
-- The hero heading is "Manage your Go distributions, whether you are a human or an agent." It makes no promise the tool doesn't keep, and the install section discloses the shell startup file edit and its opt-out.
+- Home page sections, in order: hero (split into a "for you" door and a "for your agents" door), problem, for you, for agents, trust, footer. The install command sits in the hero, with its prerequisites and a link to the README. No stats or social-proof wall.
+- The hero heading is "Manage your Go distributions, whether you are a human or an agent." It makes no promise the tool doesn't keep, and the hero's install block links to the README, which describes the shell startup file edit and its opt-out.
 - Two animated terminal transcripts: `install` / `use` for developers, and `exec` with the MCP configuration for agents. Commands have copy buttons. The page is keyboard-operable, screen-reader-safe, and meets AA contrast in both themes.
 - Add a `/changelog/` page, shown as a tab in a nav shared with the home page. It is generated from `CHANGELOG.md` at deploy time by a small generator that needs no Node, so the page cannot drift from releases. Each version has an anchor.
 - The nav's Docs item links to the README. The footer adds the troubleshooting guide and the agent reference.

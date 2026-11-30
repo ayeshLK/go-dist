@@ -7,11 +7,11 @@ Defines the public go-dist web page: what it tells a visitor, how it presents th
 ## ADDED Requirements
 
 ### Requirement: Home page structure
-The home page SHALL present these sections in this order: hero, problem, for developers, for agents, install, trust, footer.
+The home page SHALL present these sections in this order: hero, problem, for developers, for agents, trust, footer.
 
 #### Scenario: Visitor scrolls the home page
 - **WHEN** a visitor reads the home page from top to bottom
-- **THEN** the sections appear in the order hero, problem, for developers, for agents, install, trust, footer
+- **THEN** the sections appear in the order hero, problem, for developers, for agents, trust, footer
 
 #### Scenario: No social-proof wall
 - **WHEN** the home page is published
@@ -25,7 +25,7 @@ The hero heading SHALL read "Manage your Go distributions, whether you are a hum
 - **THEN** the hero heading reads "Manage your Go distributions, whether you are a human or an agent."
 
 #### Scenario: No blanket "nothing changes" claim
-- **WHEN** the hero or install section is read
+- **WHEN** the hero is read
 - **THEN** it does not claim that installing or using go-dist changes nothing on the machine
 
 ### Requirement: Two audiences from the first screen
@@ -57,13 +57,13 @@ The "for developers" section SHALL show a terminal transcript that installs two 
 ### Requirement: Content matches the shipped tool
 Commands, flags, tool names, exit statuses, and install steps shown on the site SHALL match what the released go-dist does.
 
-#### Scenario: Install requirements stated
-- **WHEN** a visitor reads the install section
-- **THEN** it names `bash`, `curl`, and `cosign` as requirements and shows the install command from the README
+#### Scenario: Install block in the hero
+- **WHEN** a visitor reads the hero
+- **THEN** a line telling them to run it is followed by the install command from the README, and by the requirements: `bash`, `curl`, `cosign`, and the supported systems (Linux and macOS, amd64 and arm64)
 
-#### Scenario: Shell profile edit disclosed
-- **WHEN** a visitor reads the install section
-- **THEN** it states that the installer adds one marked block to the shell startup file and names `GODIST_NO_MODIFY_PROFILE=1` as the way to skip it
+#### Scenario: Installer details point to the README
+- **WHEN** a visitor wants to know what the installer does, or how to update or uninstall
+- **THEN** the hero links to the README's install section, which describes the shell startup file edit and `GODIST_NO_MODIFY_PROFILE=1`
 
 #### Scenario: Site claim contradicts the tool
 - **WHEN** a command, flag, or install step on the site no longer matches the released tool
