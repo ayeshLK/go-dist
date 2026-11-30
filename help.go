@@ -143,8 +143,8 @@ Notes:
   - A version looks like 1.26.2, 1.27rc1, or go1.26.2 (the go is optional and
     never shown back). From Go 1.21 on a release has a patch number, so 1.26
     alone is rejected with a hint; "go-dist list" shows what exists.
-  - In a terminal set up by "go-dist init" the change takes effect right away,
-    like "nvm use". Elsewhere, open a new terminal or run the command shown.
+  - In a terminal set up by "go-dist init" the change takes effect right away.
+    Elsewhere, open a new terminal or run the command shown.
   - If go still is not the one you selected, go-dist says which go wins and
     prints the exact commands to fix it for your shell.
   - A project's own toolchain line still wins inside that project.

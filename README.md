@@ -2,7 +2,7 @@
 
 # go-dist
 
-**Install Go versions and switch between them in your terminal.**
+**A version manager for Go distributions.**
 
 [![Latest release](https://img.shields.io/github/v/release/ayeshLK/go-dist)](https://github.com/ayeshLK/go-dist/releases/latest) [![CI](https://github.com/ayeshLK/go-dist/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/ayeshLK/go-dist/actions/workflows/ci.yml) [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
@@ -10,7 +10,7 @@
 
 </div>
 
-`go-dist` installs official Go releases in a directory you own and lets you pick the one your terminal runs, the way `nvm` does for Node. It never replaces a system Go installation.
+`go-dist` installs official Go releases in a directory you own and lets you pick the one your terminal runs.
 
 ```sh
 $ go-dist install 1.26.2
@@ -91,28 +91,25 @@ Those lines are minimums, not pins, and Go never downgrades. To run exactly one 
 
 ## For agents
 
-An agent or script that builds and tests Go code should not change the default. Run a command under a version instead, and read the state as JSON:
+go-dist is built for AI agents and scripts as much as for people: run any Go version without touching the default, read the state as JSON, or plug it in over MCP.
+
+| You are... | Use | You get |
+|---|---|---|
+| a script or agent with a shell | `go-dist exec 1.25.0 -- go test ./...` | that version for one command, with the default and your shell untouched |
+| diagnosing a missing or wrong `go` | `go-dist status --for exec --json` | installed versions, the default, and a `fix` for each problem |
+| an MCP client | `go-dist mcp` | status, list, install, and `go` tools over stdio, with no network port |
 
 ```sh
 go-dist exec 1.25.0 -- go test ./...
 go-dist status --for exec --json
-```
-
-`go-dist` exits with distinct statuses and prints JSON with a schema number. A client that speaks the Model Context Protocol can run it as a server instead (over stdio, with no network port):
-
-```sh
 go-dist mcp
 ```
 
-[AGENTS.md](AGENTS.md) has the details, including the tools and why `go_dist_go` needs care.
+Distinct exit statuses and a `schema` number in every JSON object keep results predictable. [AGENTS.md](AGENTS.md) has the details, including why `go_dist_go` needs care.
 
 ## Troubleshooting
 
-- **`command not found: go`, or the wrong `go`.** Your shell is not set up yet. `go-dist` tells you which `go` wins and prints the exact commands. To set it up by hand, put `eval "$(go-dist init)"` in `~/.zshrc`, `~/.bashrc`, or `~/.bash_profile` (fish: `go-dist init fish | source` in `~/.config/fish/conf.d/go-dist.fish`), then open a new terminal.
-- **IDEs, `cron`, and scripts.** They do not read your startup file. Put `~/.go-dist/bin` first on their `PATH`.
-- **Another place for the go-dist home.** Set `GODIST_HOME` to an absolute path. A directory that is not empty and not created by go-dist is refused.
-- **Two terminals at once.** Fine. Commands take turns, and an interrupted install (Ctrl-C) cleans up after itself. Scratch left by a killed command is removed by the next `install` or `uninstall` once it has been untouched for ten minutes.
-- **Sharing the home with a container or VM.** A bind-mounted `~/.go-dist` works: a command running on the other side keeps its scratch files as long as it keeps writing to them. This assumes the two clocks roughly agree (a VM resuming after sleep can lag), and every go-dist using the shared home must be upgraded; an older one still cleans up immediately and can remove a live install's files.
+Something not working? The [troubleshooting guide](docs/troubleshooting.md) covers a missing or wrong `go`, IDEs, `cron` and scripts, moving the go-dist home, and using several terminals or a container at once.
 
 ## Uninstall
 
