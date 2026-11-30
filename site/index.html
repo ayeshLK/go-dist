@@ -109,7 +109,7 @@ Using Go 1.25.0 as the machine-wide default (was 1.26.2)</span>
   <div class="wrap">
     <p class="eyebrow">For your agents</p>
     <h2 id="agents-title">Any version for one command, state as JSON, tools over MCP</h2>
-    <p class="lede">Built for scripts, CI jobs, and AI agents that don't read a shell profile. <code>exec</code> changes no default and no shell, so several agents or git worktrees can use different versions at once.</p>
+    <p class="lede">Built for scripts, CI jobs, and AI agents that don't read a shell profile. <code>exec</code> changes no default and no shell, so several agents or git worktrees can use different versions at once. Distinct exit statuses and schema-versioned JSON keep results predictable; the <a href="https://github.com/ayeshLK/go-dist/blob/master/AGENTS.md#exit-statuses">agent reference</a> has the details.</p>
     <div class="split">
       <figure class="term" data-transcript>
         <figcaption class="term-title">agent shell</figcaption>
@@ -149,22 +149,6 @@ Using Go 1.25.0 as the machine-wide default (was 1.26.2)</span>
         </div>
       </div>
     </div>
-    <h3>Distinct exit statuses</h3>
-    <div class="table-scroll">
-      <table>
-        <thead><tr><th>Status</th><th>Meaning</th></tr></thead>
-        <tbody>
-          <tr><td><code>3</code></td><td>The version is not installed</td></tr>
-          <tr><td><code>4</code></td><td>The network is unreachable or the server failed; may succeed on retry</td></tr>
-          <tr><td><code>5</code></td><td><code>status</code> found a problem</td></tr>
-          <tr><td><code>6</code></td><td>No such release for this platform; will not succeed on retry</td></tr>
-          <tr><td><code>125</code></td><td><code>exec</code> failed before the command ran: bad arguments, a missing version, a failed download</td></tr>
-          <tr><td><code>126</code></td><td><code>exec</code> found the command but could not run it</td></tr>
-          <tr><td><code>127</code></td><td><code>exec</code> could not find the command</td></tr>
-        </tbody>
-      </table>
-    </div>
-    <p class="lede">Any other status from <code>exec</code> is the command's own. <code>0</code> is success, <code>1</code> any other failure, and <code>2</code> a usage error; <a href="https://github.com/ayeshLK/go-dist/blob/master/AGENTS.md#exit-statuses">AGENTS.md</a> has the full table.</p>
     <p class="note"><strong>Care with <code>go_dist_go</code>.</strong> It runs arbitrary code as you: <code>go run</code>, <code>go test</code>, and <code>go generate</code> all start programs. Don't auto-approve it. The <a href="https://github.com/ayeshLK/go-dist/blob/master/AGENTS.md">agent reference</a> explains why.</p>
   </div>
 </section>

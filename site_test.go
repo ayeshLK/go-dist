@@ -213,49 +213,19 @@ func TestSiteMCPSection(t *testing.T) {
 	}
 }
 
-func TestSiteExitStatuses(t *testing.T) {
+// The exit status table lives in AGENTS.md, not on the page; the page only
+// points at it, so the link has to land.
+func TestSiteLinksTheExitStatusReference(t *testing.T) {
 	section := siteSection(t, siteFile(t, siteHome), "for-agents")
-	rows := regexp.MustCompile(`<tr><td><code>(\d+)</code></td>`).FindAllStringSubmatch(section, -1)
-	got := map[string]bool{}
-	for _, r := range rows {
-		got[r[1]] = true
+	if !strings.Contains(section, `href="https://github.com/ayeshLK/go-dist/blob/master/AGENTS.md#exit-statuses"`) {
+		t.Error("the agents section must link to AGENTS.md#exit-statuses")
 	}
-	want := map[int]string{
-		statusNotInstalled: "3", statusUnavailable: "4", statusProblem: "5", statusNoRelease: "6",
-		statusExecFailure: "125", statusNotExecutable: "126", statusNotFound: "127",
-	}
-	for code, s := range want {
-		if !got[s] {
-			t.Errorf("the exit status table lacks %s (the CLI's %d)", s, code)
-		}
-	}
-	for s := range got {
-		found := false
-		for _, w := range want {
-			found = found || w == s
-		}
-		if !found {
-			t.Errorf("the exit status table lists %s, which the site test does not know as a go-dist status", s)
-		}
-	}
-}
-
-// The table starts at 3, so the page must say where 0, 1, and 2 are described.
-func TestSiteExitStatusTableSaysWhatItLeavesOut(t *testing.T) {
-	text := strings.Join(siteLines(siteSection(t, siteFile(t, siteHome), "for-agents")), " ")
-	for _, want := range []string{"is success", "any other failure", "a usage error", "AGENTS.md"} {
-		if !strings.Contains(text, want) {
-			t.Errorf("the exit status table does not say %q about the statuses it leaves out", want)
-		}
-	}
-	if !strings.Contains(readmeAgents(t), "## Exit statuses") {
+	if !strings.Contains(siteFile(t, "AGENTS.md"), "\n## Exit statuses\n") {
 		t.Error("the site links to AGENTS.md#exit-statuses, which has no such heading")
 	}
-}
-
-func readmeAgents(t *testing.T) string {
-	t.Helper()
-	return siteFile(t, "AGENTS.md")
+	if strings.Contains(section, "<table") && strings.Contains(strings.ToLower(section), "exit status") && strings.Contains(section, "<code>125</code>") {
+		t.Error("the exit status table belongs in AGENTS.md; the page should only link to it")
+	}
 }
 
 // SECURITY.md says a release needs a merged release pull request and the
