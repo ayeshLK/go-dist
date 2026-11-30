@@ -258,7 +258,7 @@ func TestSiteMCPSection(t *testing.T) {
 		listed[m] = true
 	}
 	defaults := map[string]bool{}
-	for _, tool := range mcpAllTools("") {
+	for _, tool := range mcpAllTools("", "") {
 		if tool.defaultOn {
 			defaults[tool.name] = true
 		}
@@ -278,7 +278,7 @@ func TestSiteMCPSection(t *testing.T) {
 	}
 }
 
-// go_dist_go runs arbitrary programs, so the page leaves it to the README and
+// go_dist_go is off by default and carries a warning, so the page leaves it to the README and
 // AGENTS.md, where its warning lives. If it is ever listed on the page, the
 // page has to carry the warning too.
 func TestSiteMentionsGoDistGoOnlyWithItsWarning(t *testing.T) {
@@ -286,7 +286,7 @@ func TestSiteMentionsGoDistGoOnlyWithItsWarning(t *testing.T) {
 	if !strings.Contains(text, "go_dist_go") {
 		return
 	}
-	for _, want := range []string{"arbitrary code", "auto-approve"} {
+	for _, want := range []string{"--enable go", "credentials", "auto-approve"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("the page lists go_dist_go but never says %q; add the warning, or leave the tool to the README", want)
 		}

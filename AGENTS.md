@@ -62,13 +62,31 @@ Tools on by default:
 | `go_dist_status` | Read-only report, like `go-dist status --json`. It starts `go env GOVERSION` from `PATH` but changes nothing in go-dist's state. |
 | `go_dist_list` | Installed versions and, unless `offline`, the releases available (reaches go.dev). |
 | `go_dist_install` | Installs a version without changing the default. Progress is reported when you send a progress token. |
-| `go_dist_go` | Runs the chosen version's `go` with the arguments you give. It never installs a missing version: call `go_dist_install` first. |
 
-`go-dist mcp --enable use,uninstall` also offers `go_dist_use` (changes the machine-wide default) and `go_dist_uninstall` (deletes a version). Both are off by default because they change shared state; prefer `go_dist_go`.
+Tools that are off until the person who starts the server enables them with `--enable`:
 
-What to know before approving them:
+| Tool | Enabled with | What it does |
+|---|---|---|
+| `go_dist_go` | `--enable go` | Runs the chosen version's `go` with an allowlisted set of commands, inside the execution root. It never installs a missing version: call `go_dist_install` first. |
+| `go_dist_use` | `--enable use` | Changes the machine-wide default. |
+| `go_dist_uninstall` | `--enable uninstall` | Deletes a version. |
 
-- **`go_dist_go` is arbitrary code execution as the user.** `go run`, `go test`, `go generate`, `go build -toolexec`, `go vet -vettool`, and `go env -w` start arbitrary programs or change the Go environment. The command inherits the server's whole environment (tokens, `SSH_AUTH_SOCK`, cloud credentials), and `dir` may be any absolute path (the `roots` capability is not implemented). Do not auto-approve it.
+`go-dist mcp --enable use,uninstall` offers the last two; they change shared state. Prefer `go_dist_go`, which changes none. The client config for the go tool names the project:
+
+```json
+{ "mcpServers": { "go-dist": { "command": "go-dist", "args": ["mcp", "--enable", "go", "--execution-root", "/path/to/project"] } } }
+```
+
+### What `go_dist_go` accepts
+
+- **Commands:** `version`, `env`, `list`, `build`, `vet`, `test`, `fmt`, `doc`, and `mod verify`, `mod graph`, `mod why`. Anything else (`run`, `generate`, `tool`, `install`, `get`, `clean`, `work`, `bug`, `mod tidy`, `mod download`) is refused with an error that names it and lists what is allowed, so you can correct the call.
+- **Flags:** a fixed list per command (`test` takes `-run`, `-v`, `-count`, `-race`, `-short`, `-timeout`, `-tags`, and a few more). Every flag that runs a program or writes outside the project (`-exec`, `-toolexec`, `-vettool`, `-ldflags`, `-gcflags`, `-C`, `-overlay`, `-modfile`, `-o`, `-args`, the profile flags, every `-test.*` flag, and `--`) is refused.
+- **Packages:** local patterns only (`.`, `./...`, `./pkg`), inside the execution root once symbolic links are resolved. A module version, an absolute path, `..`, or a URL is refused. `env` takes only named variables (`GOVERSION`, `GOROOT`, `GOPATH`, `GOOS`, `GOARCH`, `GOMOD`, `GOWORK`, `GOTOOLCHAIN`, `GOCACHE`, `GOMODCACHE`); a bare `go env` is refused because it prints credentials.
+- **Where:** `dir` must be inside the execution root: `--execution-root`, or the server's working directory when that is omitted. If the working directory is `/` or your home directory, the server refuses to start with `--enable go` and tells you to pass `--execution-root`. The MCP `roots` capability is not used: only whoever starts the server sets the root.
+
+What to know before approving it:
+
+- **`go_dist_go` is not a sandbox.** The agent cannot choose what runs beyond the project's own code, but `go test` and `go build` run that code, and it inherits the server's whole environment (tokens, `SSH_AUTH_SOCK`, cloud credentials). An agent that can write files can write a test and run it through `go_dist_go`, so for such an agent it is code execution as you. Do not auto-approve it. `go build` and `go fmt` write inside the root. Scrubbing the environment (a minimal pass-through with `--pass-env`) and sandboxing are not done yet.
 - A failing command is returned as a result marked as an error, with its exit status and output (each stream is capped at 1 MiB; pass a `timeout_seconds` that fits your client's request timeout, default 600, maximum 3600).
 - Bad arguments are error results you can read and correct; only unparseable input, unknown methods, and unknown tool names are protocol errors.
 - Standard output carries only protocol messages. When the input closes, or the server gets SIGINT or SIGTERM, it stops every command it started. If the server is killed with SIGKILL, Linux stops the `go` process it started, but processes `go` itself started (a test binary, for example) can keep running; macOS has no equivalent, so even `go` can be left running there.

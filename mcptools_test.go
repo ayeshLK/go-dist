@@ -34,13 +34,30 @@ import (
 // any enabled) against the home statusStore prepared.
 func toolsClient(t *testing.T, pathEnv string, enable ...string) *mcpClient {
 	t.Helper()
+	return toolsClientIn(t, pathEnv, realTempDir(t), enable...)
+}
+
+// toolsClientIn is toolsClient with go_dist_go's execution root given.
+func toolsClientIn(t *testing.T, pathEnv, root string, enable ...string) *mcpClient {
+	t.Helper()
 	enabled := map[string]bool{}
 	for _, e := range enable {
 		enabled[e] = true
 	}
-	c := startMCP(t, selectMCPTools(mcpAllTools(pathEnv), enabled)...)
+	c := startMCP(t, selectMCPTools(mcpAllTools(pathEnv, root), enabled)...)
 	c.initialize("2025-11-25")
 	return c
+}
+
+// realTempDir is a temporary directory with its symbolic links resolved (macOS
+// puts them under a link), as the execution root is.
+func realTempDir(t *testing.T) string {
+	t.Helper()
+	d, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return d
 }
 
 // callTool calls a tool and returns the result object of the response.
@@ -368,19 +385,27 @@ func TestInstallToolStopsWhenCancelledMidDownload(t *testing.T) {
 // flood its output, sleep, start a child, and report where it is.
 func mcpStub(t *testing.T, s *store, version string) {
 	t.Helper()
+	// go_dist_go accepts only allowlisted commands, so the stub is driven the way
+	// a real call would be: `version`, `env`, and `test -run <mode> -count|-tags <value>`.
+	// Every start is recorded, so a test can show that a refused call ran nothing.
+	log := filepath.Join(s.root, "stub-calls-"+version)
 	script := `#!/bin/sh
+echo called >> '` + log + `'
 case "$1" in
   version) echo "go version go` + version + ` stub/stub" ;;
   env) echo "PATH=$PATH"; echo "GOROOT=$GOROOT"; echo "GOTOOLCHAIN=$GOTOOLCHAIN"; echo "EXTRA=$EXTRA" ;;
-  exit) exit "$2" ;;
-  stdin) echo "stdin:[$(cat)]" ;;
-  args) shift; for a in "$@"; do echo "arg:$a"; done ;;
-  flood) i=0; while [ $i -lt 200 ]; do echo xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx; i=$((i+1)); done ;;
-  sleep) sleep 30 ;;
-  spawn) sleep 300 & echo $! > "$2"; wait ;;
-  pwd) echo "pwd:$(pwd)" ;;
-  orphan) sleep 300 & echo $! > "$2" ;;
-  selfpid) echo $$ > "$2"; sleep 300 ;;
+  test)
+    case "$3" in
+      exit) exit "$5" ;;
+      stdin) echo "stdin:[$(cat)]" ;;
+      args) shift; for a in "$@"; do echo "arg:$a"; done ;;
+      flood) i=0; while [ $i -lt 200 ]; do echo xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx; i=$((i+1)); done ;;
+      sleep) sleep 30 ;;
+      spawn) sleep 300 & echo $! > "$5"; wait ;;
+      pwd) echo "pwd:$(pwd)" ;;
+      orphan) sleep 300 & echo $! > "$5" ;;
+      selfpid) echo $$ > "$5"; sleep 300 ;;
+    esac ;;
 esac
 `
 	p := filepath.Join(s.versions, version, "bin", "go")
@@ -390,15 +415,46 @@ esac
 	}
 }
 
+// stubCalls is how many times the stub go of a version was started.
+func stubCalls(s *store, version string) int {
+	b, err := os.ReadFile(filepath.Join(s.root, "stub-calls-"+version))
+	if err != nil {
+		return 0
+	}
+	return strings.Count(string(b), "called")
+}
+
+// modeArgs are the arguments that make the stub do something, written as an
+// allowed `go test` call: -run names the mode, and the value is its argument.
+func modeArgs(mode, value string) []string {
+	flag := "-tags"
+	if mode == "exit" {
+		flag = "-count"
+	}
+	args := []string{"test", "-run", mode}
+	if value != "" {
+		args = append(args, flag, value)
+	}
+	return args
+}
+
 // goClient is a client of the real tool table over a home with stub toolchains.
 func goClient(t *testing.T, enable ...string) (*mcpClient, *store) {
+	t.Helper()
+	c, s, _ := goClientRoot(t, enable...)
+	return c, s
+}
+
+// goClientRoot is goClient that also returns the execution root.
+func goClientRoot(t *testing.T, enable ...string) (*mcpClient, *store, string) {
 	t.Helper()
 	s := statusStore(t)
 	for _, v := range []string{"1.25.0", "1.26.2"} {
 		mcpStub(t, s, v)
 	}
 	writeFile(t, filepath.Join(s.root, homeMarker), homeMarkerLine+"\n") // a go-dist home, as the mutating tools expect
-	return toolsClient(t, joinPath(s.bin, "/usr/bin", "/bin"), enable...), s
+	root := realTempDir(t)
+	return toolsClientIn(t, joinPath(s.bin, "/usr/bin", "/bin"), root, append([]string{"go_dist_go"}, enable...)...), s, root
 }
 
 func goArgs(version string, args ...string) string {
@@ -423,7 +479,7 @@ func TestGoToolRunsTheChosenVersionAndLeavesTheDefaultAlone(t *testing.T) {
 
 func TestGoToolFailingCommandIsAnErrorResultAndTheServerStaysUp(t *testing.T) {
 	c, _ := goClient(t)
-	res := c.callTool("go_dist_go", goArgs("1.25.0", "exit", "3"))
+	res := c.callTool("go_dist_go", goArgs("1.25.0", modeArgs("exit", "3")...))
 	data := toolData(t, res)
 	if res["isError"] != true || data["exit_code"] != float64(3) || data["timed_out"] != false {
 		t.Fatalf("result = %v", data)
@@ -450,7 +506,7 @@ func TestGoToolEnvironment(t *testing.T) {
 	t.Setenv("GOROOT", "/elsewhere")
 	c, s := goClient(t)
 	t.Setenv("GOTOOLCHAIN", "auto")
-	data := toolData(t, c.callTool("go_dist_go", goArgs("1.25.0", "env")))
+	data := toolData(t, c.callTool("go_dist_go", goArgs("1.25.0", "env", "GOVERSION")))
 	lines := strings.Split(strings.TrimSpace(data["stdout"].(string)), "\n")
 	bin := filepath.Join(s.versions, "1.25.0", "bin")
 	if !strings.HasPrefix(lines[0], "PATH="+bin+":") || lines[1] != "GOROOT="+filepath.Join(s.versions, "1.25.0") || lines[2] != "GOTOOLCHAIN=local" || lines[3] != "EXTRA=kept" {
@@ -462,7 +518,7 @@ func TestGoToolGivesTheCommandNoStandardInputAndLeavesTheProtocolStreamAlone(t *
 	c, _ := goClient(t)
 	// The ping follows the call on the protocol's input: if the command consumed
 	// that input it would never be answered.
-	c.send(fmt.Sprintf(`{"jsonrpc":"2.0","id":"call","method":"tools/call","params":{"name":"go_dist_go","arguments":%s}}`, goArgs("1.25.0", "stdin")))
+	c.send(fmt.Sprintf(`{"jsonrpc":"2.0","id":"call","method":"tools/call","params":{"name":"go_dist_go","arguments":%s}}`, goArgs("1.25.0", modeArgs("stdin", "")...)))
 	c.send(`{"jsonrpc":"2.0","id":"ping","method":"ping"}`)
 	got := map[string]map[string]any{}
 	for len(got) < 2 {
@@ -483,7 +539,7 @@ func TestGoToolCapsOutput(t *testing.T) {
 	mcpOutputCap = 100
 	defer func() { mcpOutputCap = old }()
 	c, _ := goClient(t)
-	data := toolData(t, c.callTool("go_dist_go", goArgs("1.25.0", "flood")))
+	data := toolData(t, c.callTool("go_dist_go", goArgs("1.25.0", modeArgs("flood", "")...)))
 	if data["truncated"] != true || len(data["stdout"].(string)) != 100 || data["exit_code"] != float64(0) {
 		t.Errorf("truncated = %v, stdout length = %d, exit = %v", data["truncated"], len(data["stdout"].(string)), data["exit_code"])
 	}
@@ -492,7 +548,7 @@ func TestGoToolCapsOutput(t *testing.T) {
 func TestGoToolTimeout(t *testing.T) {
 	c, _ := goClient(t)
 	started := time.Now()
-	res := c.callTool("go_dist_go", `{"version":"1.25.0","args":["sleep"],"timeout_seconds":1}`)
+	res := c.callTool("go_dist_go", `{"version":"1.25.0","args":["test","-run","sleep"],"timeout_seconds":1}`)
 	data := toolData(t, res)
 	if res["isError"] != true || data["timed_out"] != true {
 		t.Fatalf("result = %v", data)
@@ -509,10 +565,11 @@ func TestGoToolTimeout(t *testing.T) {
 
 func TestGoToolPassesArgumentsToGoAndNeverToAShell(t *testing.T) {
 	c, _ := goClient(t)
-	args := []string{"; echo pwned", "$(echo hacked)", "a b", "`id`", "*"}
-	data := toolData(t, c.callTool("go_dist_go", goArgs("1.25.0", append([]string{"args"}, args...)...)))
+	// Flag values are the one place an agent's text reaches go unchecked.
+	args := []string{"test", "-run", "args", "-tags", "; echo pwned", "-skip", "$(echo hacked)", "-bench", "a b", "-benchtime", "`id`", "-shuffle", "*"}
+	data := toolData(t, c.callTool("go_dist_go", goArgs("1.25.0", args...)))
 	var want strings.Builder
-	for _, a := range args {
+	for _, a := range args[1:] {
 		want.WriteString("arg:" + a + "\n")
 	}
 	if data["stdout"] != want.String() {
@@ -521,24 +578,115 @@ func TestGoToolPassesArgumentsToGoAndNeverToAShell(t *testing.T) {
 }
 
 func TestGoToolDirectory(t *testing.T) {
-	c, _ := goClient(t)
-	dir := t.TempDir()
-	b, _ := json.Marshal(map[string]any{"version": "1.25.0", "args": []string{"pwd"}, "dir": dir})
-	data := toolData(t, c.callTool("go_dist_go", string(b)))
-	got := strings.TrimPrefix(strings.TrimSpace(data["stdout"].(string)), "pwd:")
-	realGot, _ := filepath.EvalSymlinks(got)
-	realDir, _ := filepath.EvalSymlinks(dir)
-	if realGot != realDir {
-		t.Errorf("the command ran in %q, want %q", got, dir)
+	c, _, root := goClientRoot(t)
+	inside := filepath.Join(root, "pkg", "api")
+	if err := os.MkdirAll(inside, 0o755); err != nil {
+		t.Fatal(err)
 	}
-	for _, bad := range []string{"relative/dir", "/no/such/directory/at/all", ""} {
-		if bad == "" {
-			continue
+	ranIn := func(dir string) string {
+		args := map[string]any{"version": "1.25.0", "args": modeArgs("pwd", "")}
+		if dir != "" {
+			args["dir"] = dir
 		}
+		b, _ := json.Marshal(args)
+		data := toolData(t, c.callTool("go_dist_go", string(b)))
+		got, _ := data["stdout"].(string)
+		return strings.TrimPrefix(strings.TrimSpace(got), "pwd:")
+	}
+	if got := ranIn(""); got != root {
+		t.Errorf("with no dir the command ran in %q, want the root %q", got, root)
+	}
+	if got := ranIn(inside); got != inside {
+		t.Errorf("the command ran in %q, want %q", got, inside)
+	}
+	for _, bad := range []string{"relative/dir", "/no/such/directory/at/all"} {
 		b, _ := json.Marshal(map[string]any{"version": "1.25.0", "args": []string{"version"}, "dir": bad})
 		if res := c.callTool("go_dist_go", string(b)); res["isError"] != true {
 			t.Errorf("dir %q was accepted", bad)
 		}
+	}
+}
+
+func TestGoToolRunsOnlyInsideTheExecutionRoot(t *testing.T) {
+	c, s, root := goClientRoot(t)
+	outside := realTempDir(t)
+	sibling := root + "2" // starts with the root's name, but is not inside it
+	if err := os.MkdirAll(sibling, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(sibling) })
+	link := filepath.Join(root, "escape")
+	if err := os.Symlink(outside, link); err != nil {
+		t.Fatal(err)
+	}
+	for name, dir := range map[string]string{
+		"outside":        outside,
+		"sibling prefix": sibling,
+		"dotdot":         filepath.Join(root, "..", filepath.Base(outside)),
+		"symlink":        link,
+		"through a link": filepath.Join(link, "x"),
+	} {
+		b, _ := json.Marshal(map[string]any{"version": "1.25.0", "args": []string{"version"}, "dir": dir})
+		res := c.callTool("go_dist_go", string(b))
+		if res["isError"] != true {
+			t.Errorf("%s: dir %q was accepted: %v", name, dir, res)
+		}
+	}
+	if n := stubCalls(s, "1.25.0"); n != 0 {
+		t.Errorf("go was started %d times for refused directories", n)
+	}
+}
+
+func TestGoToolRefusesWhatIsNotAllowedAndRunsNothing(t *testing.T) {
+	c, s, root := goClientRoot(t)
+	outside := realTempDir(t)
+	if err := os.Symlink(outside, filepath.Join(root, "linkpkg")); err != nil {
+		t.Fatal(err)
+	}
+	for name, args := range map[string][]string{
+		"run":                    {"run", "./cmd/x"},
+		"remote run":             {"run", "example.com/x@v1"},
+		"generate":               {"generate", "./..."},
+		"get":                    {"get", "example.com/x@v1"},
+		"mod tidy":               {"mod", "tidy"},
+		"exec flag":              {"test", "-exec", "/bin/sh", "./..."},
+		"ldflags":                {"build", "-ldflags=-extld=/bin/sh", "./..."},
+		"bare env":               {"env"},
+		"env write":              {"env", "-w", "GOFLAGS=-toolexec=x"},
+		"package leaves by link": {"test", "./linkpkg"},
+		"package version":        {"test", "example.com/x@v1"},
+	} {
+		res := c.callTool("go_dist_go", goArgs("1.25.0", args...))
+		if res["isError"] != true || toolData(t, res)["error"] == nil {
+			t.Errorf("%s: %v was not refused as a tool error: %v", name, args, res)
+		}
+	}
+	if n := stubCalls(s, "1.25.0"); n != 0 {
+		t.Errorf("go was started %d times for refused arguments", n)
+	}
+	res := c.callTool("go_dist_go", goArgs("1.25.0", "run", "./cmd/x"))
+	msg := fmt.Sprint(toolData(t, res)["error"])
+	if !strings.Contains(msg, "go run") || !strings.Contains(msg, "build") || !strings.Contains(msg, "test") {
+		t.Errorf("the error does not name the refusal and what is allowed: %s", msg)
+	}
+}
+
+func TestGoToolPassesAcceptedArgumentsThroughUnchanged(t *testing.T) {
+	c, s, root := goClientRoot(t)
+	if err := os.MkdirAll(filepath.Join(root, "pkg"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	args := []string{"test", "-run", "args", "-race", "-count=1", "./...", "./pkg"}
+	data := toolData(t, c.callTool("go_dist_go", goArgs("1.25.0", args...)))
+	var want strings.Builder
+	for _, a := range args[1:] {
+		want.WriteString("arg:" + a + "\n")
+	}
+	if data["stdout"] != want.String() {
+		t.Errorf("stdout = %q, want %q", data["stdout"], want.String())
+	}
+	if n := stubCalls(s, "1.25.0"); n != 1 {
+		t.Errorf("go was started %d times, want once", n)
 	}
 }
 
@@ -561,7 +709,7 @@ func waitGone(t *testing.T, pid int, what string) {
 func startSpawner(t *testing.T, c *mcpClient, id string) int {
 	t.Helper()
 	pidFile := filepath.Join(t.TempDir(), "child.pid")
-	c.send(fmt.Sprintf(`{"jsonrpc":"2.0","id":%s,"method":"tools/call","params":{"name":"go_dist_go","arguments":%s}}`, id, goArgs("1.25.0", "spawn", pidFile)))
+	c.send(fmt.Sprintf(`{"jsonrpc":"2.0","id":%s,"method":"tools/call","params":{"name":"go_dist_go","arguments":%s}}`, id, goArgs("1.25.0", modeArgs("spawn", pidFile)...)))
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
 		if b, err := os.ReadFile(pidFile); err == nil && len(strings.TrimSpace(string(b))) > 0 {
@@ -617,7 +765,7 @@ func TestGoToolIsMarkedAsArbitraryCodeExecution(t *testing.T) {
 		t.Errorf("annotations %v", hints)
 	}
 	desc := tool["description"].(string)
-	for _, want := range []string{"arbitrary code execution", "go run", "environment", "Auto-approval is not recommended", "timeout_seconds", "go_dist_install first"} {
+	for _, want := range append([]string{"credentials", "code you have written", "Auto-approval is not recommended", "execution root", "timeout_seconds", "go_dist_install first"}, strings.Split(allowedGoCommands(), ", ")...) {
 		if !strings.Contains(desc, want) {
 			t.Errorf("the description lacks %q", want)
 		}
@@ -625,7 +773,7 @@ func TestGoToolIsMarkedAsArbitraryCodeExecution(t *testing.T) {
 }
 
 func TestTheDefaultToolSet(t *testing.T) {
-	c, _ := goClient(t)
+	c := toolsClient(t, "/usr/bin")
 	list := asMap(t, c.call("tools/list", "7", `{}`)["result"])
 	got := map[string]map[string]any{}
 	var order []string
@@ -634,20 +782,40 @@ func TestTheDefaultToolSet(t *testing.T) {
 		got[m["name"].(string)] = asMap(t, m["annotations"])
 		order = append(order, m["name"].(string))
 	}
-	if strings.Join(order, ",") != "go_dist_status,go_dist_list,go_dist_install,go_dist_go" {
+	if strings.Join(order, ",") != "go_dist_status,go_dist_list,go_dist_install" {
 		t.Fatalf("default tools = %v", order)
 	}
-	for name, readOnly := range map[string]bool{"go_dist_status": true, "go_dist_list": true, "go_dist_install": false, "go_dist_go": false} {
+	for name, readOnly := range map[string]bool{"go_dist_status": true, "go_dist_list": true, "go_dist_install": false} {
 		if got[name]["readOnlyHint"] != readOnly {
 			t.Errorf("%s readOnlyHint = %v, want %v", name, got[name]["readOnlyHint"], readOnly)
 		}
 	}
 }
 
+func TestEnablingGoAddsTheGoTool(t *testing.T) {
+	c := toolsClient(t, "/usr/bin", "go_dist_go")
+	list := asMap(t, c.call("tools/list", "7", `{}`)["result"])
+	var order []string
+	for _, e := range list["tools"].([]any) {
+		order = append(order, asMap(t, e)["name"].(string))
+	}
+	if strings.Join(order, ",") != "go_dist_status,go_dist_list,go_dist_install,go_dist_go" {
+		t.Fatalf("tools = %v", order)
+	}
+}
+
+func TestTheGoToolIsUnknownUntilEnabled(t *testing.T) {
+	c := toolsClient(t, "/usr/bin")
+	m := c.call("tools/call", "100", `{"name":"go_dist_go","arguments":{"version":"1.25.0","args":["version"]}}`)
+	if m["error"] == nil {
+		t.Fatalf("go_dist_go was callable without --enable go: %v", m)
+	}
+}
+
 func TestNothingTheCommandStartedOutlivesIt(t *testing.T) {
 	c, _ := goClient(t)
 	pidFile := filepath.Join(t.TempDir(), "orphan.pid")
-	res := c.callTool("go_dist_go", goArgs("1.25.0", "orphan", pidFile)) // the command exits at once, leaving a child
+	res := c.callTool("go_dist_go", goArgs("1.25.0", modeArgs("orphan", pidFile)...)) // the command exits at once, leaving a child
 	if res["isError"] != false {
 		t.Fatalf("%v", res)
 	}
@@ -672,7 +840,8 @@ type mcpProcess struct {
 
 func startMCPProcess(t *testing.T, home string, env ...string) *mcpProcess {
 	t.Helper()
-	cmd := exec.Command(goDistBinary(t), "mcp")
+	cmd := exec.Command(goDistBinary(t), "mcp", "--enable", "go")
+	cmd.Dir = t.TempDir() // the execution root: a directory that is neither / nor the home
 	cmd.Env = append([]string{"PATH=/usr/bin:/bin", "HOME=" + t.TempDir(), "GODIST_HOME=" + home}, env...)
 	in, err := cmd.StdinPipe()
 	if err != nil {
@@ -724,7 +893,7 @@ func TestTheCommandNeverReadsTheProtocolsStandardInputThroughTheRealBinary(t *te
 	p := startMCPProcess(t, s.root)
 	p.send(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}`)
 	p.recv()
-	p.send(fmt.Sprintf(`{"jsonrpc":"2.0","id":"call","method":"tools/call","params":{"name":"go_dist_go","arguments":%s}}`, goArgs("1.25.0", "stdin")))
+	p.send(fmt.Sprintf(`{"jsonrpc":"2.0","id":"call","method":"tools/call","params":{"name":"go_dist_go","arguments":%s}}`, goArgs("1.25.0", modeArgs("stdin", "")...)))
 	p.send(`{"jsonrpc":"2.0","id":"ping","method":"ping"}`)
 	got := map[string]map[string]any{}
 	for len(got) < 2 {
@@ -746,7 +915,7 @@ func TestAKilledServerTakesTheGoProcessWithItOnLinux(t *testing.T) {
 	p.send(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}`)
 	p.recv()
 	pidFile := filepath.Join(t.TempDir(), "go.pid")
-	p.send(fmt.Sprintf(`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"go_dist_go","arguments":%s}}`, goArgs("1.25.0", "selfpid", pidFile)))
+	p.send(fmt.Sprintf(`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"go_dist_go","arguments":%s}}`, goArgs("1.25.0", modeArgs("selfpid", pidFile)...)))
 	var pid int
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) && pid == 0 {

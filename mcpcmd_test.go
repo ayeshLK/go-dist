@@ -17,6 +17,8 @@ package main
 import (
 	"bytes"
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -33,6 +35,8 @@ func (r failReader) Read([]byte) (int, error) {
 func TestMCPArgumentErrorsAreStatusTwoAndReadNothing(t *testing.T) {
 	for _, args := range [][]string{
 		{"--enable", "bogus"}, {"--enable", "use,bogus"}, {"--enable"}, {"--bogus"}, {"extra"}, {"--enable", "go_dist_use"},
+		{"--execution-root"}, {"--execution-root", "/tmp"}, {"--enable", "go", "--execution-root", "relative/dir"},
+		{"--enable", "go", "--execution-root", "/"}, {"--enable", "go", "--execution-root", "/no/such/dir/at/all"},
 	} {
 		var out, errOut bytes.Buffer
 		err := mcpCommand(context.Background(), args, failReader{t}, &out, &errOut, "/usr/bin")
@@ -52,6 +56,8 @@ func TestParseMCPEnable(t *testing.T) {
 		"":                 {},
 		"use":              {"go_dist_use"},
 		"uninstall":        {"go_dist_uninstall"},
+		"go":               {"go_dist_go"},
+		"go,use":           {"go_dist_go", "go_dist_use"},
 		"use,uninstall":    {"go_dist_use", "go_dist_uninstall"},
 		" use , uninstall": {"go_dist_use", "go_dist_uninstall"},
 	} {
@@ -71,6 +77,7 @@ func TestParseMCPEnable(t *testing.T) {
 func TestSelectMCPToolsKeepsOptInToolsOffUnlessEnabled(t *testing.T) {
 	all := []*mcpTool{
 		{name: "go_dist_status", defaultOn: true},
+		{name: "go_dist_go"},
 		{name: "go_dist_use"},
 		{name: "go_dist_uninstall"},
 	}
@@ -101,5 +108,60 @@ func TestMCPCommandWithAnEnabledToolFlagStarts(t *testing.T) {
 	var out, errOut bytes.Buffer
 	if err := mcpCommand(context.Background(), []string{"--enable", "use,uninstall"}, in, &out, &errOut, "/usr/bin"); err != nil || out.Len() != 0 {
 		t.Errorf("err = %v, stdout = %q", err, out.String())
+	}
+}
+
+// The execution root is checked before anything is read, and a server that
+// cannot limit go_dist_go does not start.
+func TestMCPCommandExecutionRoot(t *testing.T) {
+	home := realTempDir(t)
+	t.Setenv("HOME", home)
+	project := filepath.Join(home, "project")
+	if err := os.MkdirAll(project, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	inDir := func(dir string, args ...string) (error, string) {
+		old, _ := os.Getwd()
+		if err := os.Chdir(dir); err != nil {
+			t.Fatal(err)
+		}
+		defer os.Chdir(old)
+		var out, errOut bytes.Buffer
+		err := mcpCommand(context.Background(), args, strings.NewReader(""), &out, &errOut, "/usr/bin")
+		return err, out.String()
+	}
+
+	// A root that is given, or the working directory when it is omitted, starts the server.
+	if err, out := inDir(realTempDir(t), "--enable", "go", "--execution-root", project); err != nil || out != "" {
+		t.Errorf("a given root: err = %v, stdout = %q", err, out)
+	}
+	if err, out := inDir(project, "--enable", "go"); err != nil || out != "" {
+		t.Errorf("the working directory as the root: err = %v, stdout = %q", err, out)
+	}
+
+	// A working directory that is the home or the file system root limits nothing.
+	for name, dir := range map[string]string{"the home": home, "/": "/"} {
+		err, out := inDir(dir, "--enable", "go")
+		if err == nil || exitStatus(err) != statusUsage || !strings.Contains(err.Error(), "--execution-root") || out != "" {
+			t.Errorf("a working directory that is %s: err = %v, stdout = %q", name, err, out)
+		}
+		// The same directory is fine when the tool is not enabled: there is no root to apply.
+		if err, _ := inDir(dir); err != nil {
+			t.Errorf("without --enable go, %s as the working directory failed: %v", name, err)
+		}
+		// And it is fine once a project root is named.
+		if err, _ := inDir(dir, "--enable", "go", "--execution-root", project); err != nil {
+			t.Errorf("%s as the working directory with a named root failed: %v", name, err)
+		}
+	}
+
+	// A root without the tool it limits is a mistake worth saying so.
+	err, _ := inDir(project, "--execution-root", project)
+	if err == nil || exitStatus(err) != statusUsage || !strings.Contains(err.Error(), "--enable go") {
+		t.Errorf("--execution-root without --enable go: err = %v", err)
+	}
+	err, _ = inDir(project, "--enable", "use", "--execution-root", project)
+	if err == nil || exitStatus(err) != statusUsage {
+		t.Errorf("--execution-root with only --enable use: err = %v", err)
 	}
 }

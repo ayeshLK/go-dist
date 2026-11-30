@@ -41,13 +41,14 @@ func objectSchema(required []string, props map[string]any) map[string]any {
 
 // mcpAllTools returns every tool the server can offer. Which are served is
 // decided by selectMCPTools: those on by default plus the ones --enable names.
-// pathEnv is the PATH the server runs with.
-func mcpAllTools(pathEnv string) []*mcpTool {
+// pathEnv is the PATH the server runs with; executionRoot is the directory
+// go_dist_go may run in (empty when go_dist_go is not enabled).
+func mcpAllTools(pathEnv, executionRoot string) []*mcpTool {
 	return []*mcpTool{
 		toolStatus(pathEnv),
 		toolList(),
 		toolInstall(),
-		toolGo(pathEnv),
+		toolGo(pathEnv, executionRoot),
 		toolUse(),
 		toolUninstall(),
 	}
@@ -235,19 +236,20 @@ func (b *cappedBuffer) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-func toolGo(pathEnv string) *mcpTool {
+func toolGo(pathEnv, executionRoot string) *mcpTool {
 	return &mcpTool{
 		name: "go_dist_go",
-		description: "Run the `go` command of an installed Go version, directly (no shell) with the arguments you give, and return its exit status and captured output. The default Go version is not changed. " +
-			"WARNING: this is arbitrary code execution as the user. `go run`, `go test`, `go generate`, `go build -toolexec`, `go vet -vettool`, and `go env -w` start arbitrary programs or change the user's Go environment, the command inherits the server's whole environment (tokens and credentials included), and `dir` may be any absolute path. Auto-approval is not recommended. " +
+		description: "Run the `go` command of an installed Go version, directly (no shell), and return its exit status and captured output. The default Go version is not changed. " +
+			"Only these commands are accepted: " + allowedGoCommands() + ". Each takes a fixed set of flags (for example `test` takes -run, -v, -count, -race, -short, -timeout, -tags), package arguments must be local patterns (`.`, `./...`, `./pkg`), and `env` takes only named variables (for example GOVERSION, GOROOT, GOOS). Anything else, such as `run`, `generate`, `get`, `-exec`, or `-ldflags`, is refused with an error that names it. `dir` must be inside the server's execution root. " +
+			"WARNING: `test` and `build` run the project's own code with your permissions and the server's whole environment (tokens and credentials included), including code you have written there, and `build` and `fmt` write files inside the root. Auto-approval is not recommended. " +
 			"It never installs a version: call go_dist_install first. Output is capped at 1 MiB per stream; set `timeout_seconds` to a value that fits your client's request timeout (default 600, maximum 3600). A non-zero exit status is returned as an error result with the output.",
 		schema: objectSchema([]string{"version"}, map[string]any{
 			"version":         map[string]any{"type": "string", "description": "An installed Go version such as 1.26.2."},
 			"args":            map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Arguments to `go`, for example [\"test\", \"./...\"]."},
-			"dir":             map[string]any{"type": "string", "description": "Absolute working directory. Default: the server's."},
+			"dir":             map[string]any{"type": "string", "description": "Absolute working directory inside the execution root. Default: the root."},
 			"timeout_seconds": map[string]any{"type": "integer", "minimum": 1, "maximum": 3600, "description": "Stop the command after this long."},
 		}),
-		destructive: true, openWorld: true, defaultOn: true,
+		destructive: true, openWorld: true,
 		handler: func(ctx context.Context, c *mcpCall) toolOutput {
 			var a struct {
 				Version        string   `json:"version"`
@@ -272,9 +274,12 @@ func toolGo(pathEnv string) *mcpTool {
 				}
 				timeout = time.Duration(a.TimeoutSeconds) * time.Second
 			}
-			dir, err := requireDir(a.Dir)
+			dir, err := resolveGoDir(executionRoot, a.Dir)
 			if err != nil {
 				return toolFailure("invalid arguments: %v", err)
+			}
+			if err := checkGoArgs(a.Args, dir, executionRoot); err != nil {
+				return toolFailure("%v", err)
 			}
 			ro, err := readOnlyStore()
 			if err != nil {
