@@ -271,6 +271,10 @@ func TestReadmeCompatibilitySectionIsLinked(t *testing.T) {
 	}
 }
 
+// fixHint matches the word "fix" as the hint carries it (a "fix:" line or a
+// "fix" JSON key), not "prefix" or "fixed".
+var fixHint = regexp.MustCompile(`(?i)\bfix\b`)
+
 func TestReadmeStatesWhatHappensWithAMissingVersion(t *testing.T) {
 	bullet := compatibilityBullet(t, "A missing version")
 	for _, want := range []string{"go-dist exec", "installs it first", "--no-install", "exits 125", "go-dist use", "never installs", "exits 3", "`fix`"} {
@@ -289,7 +293,7 @@ func TestReadmeStatesWhatHappensWithAMissingVersion(t *testing.T) {
 		if r.code == 0 {
 			t.Errorf("%v succeeded for a version that is not installed", args)
 		}
-		if strings.Contains(strings.ToLower(r.stdout+r.stderr), "fix") {
+		if fixHint.MatchString(r.stdout + r.stderr) {
 			t.Errorf("%v prints a fix hint, which the README says it does not:\n%s%s", args, r.stdout, r.stderr)
 		}
 	}
@@ -380,8 +384,14 @@ func TestReadmeStatesTheStabilityPolicy(t *testing.T) {
 		if !strings.Contains(policy, tool) {
 			t.Errorf("docs/stability.md does not list the MCP tool %s", tool)
 		}
-		if !strings.Contains(string(mustRead(t, "mcptools.go")), `"`+tool+`"`) {
-			t.Errorf("the policy lists %s, which the server does not define", tool)
+	}
+	defined := map[string]bool{}
+	for _, tl := range mcpAllTools("", "") {
+		defined[tl.name] = true
+	}
+	for _, m := range regexp.MustCompile("`(go_dist_[a-z]+)`").FindAllStringSubmatch(policy, -1) {
+		if !defined[m[1]] {
+			t.Errorf("the policy lists %s, which the server does not define", m[1])
 		}
 	}
 	contributing := string(mustRead(t, "CONTRIBUTING.md"))

@@ -695,6 +695,9 @@ func TestSiteStatesPlatformsShellsAndCompatibility(t *testing.T) {
 			t.Errorf("go-dist init supports %s, which the hero does not name", shell)
 		}
 	}
+	if !strings.Contains(text, "sh (PATH only, no go-dist function)") {
+		t.Error("the hero lists sh without saying it gets PATH only")
+	}
 	if !strings.Contains(text, "installer edits the zsh, bash, and fish startup files") {
 		t.Error("the hero does not separate the installer's shells from the ones go-dist init supports")
 	}
