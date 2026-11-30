@@ -18,7 +18,7 @@ The README SHALL state, in one line each, that `go-dist exec` installs a missing
 - **THEN** the README says it fails with exit status 3 and that `go-dist install` comes first
 
 #### Scenario: Documented behavior drifts from the tool
-- **WHEN** `exec` or `use` handles a missing version differently from what the README says
+- **WHEN** `exec` or `use` handles a missing version differently from what the README says, including printing a `fix` hint where the README says none is printed
 - **THEN** a test fails before release
 
 ### Requirement: Supported platforms are documented
@@ -29,27 +29,42 @@ The README SHALL state the supported operating systems and architectures (Linux 
 - **THEN** the README says it is not supported and not planned
 
 ### Requirement: Supported shells are documented
-The README SHALL name the shells go-dist supports (bash, zsh, sh, fish) and SHALL say what a user of any other shell does, which is to set `PATH` by hand.
+The README SHALL name the shells `go-dist init` supports (bash, zsh, sh, fish) and the shells the installer edits a startup file for (zsh, bash, fish), and SHALL keep the two lists visibly separate. It SHALL say that `sh` (POSIX shells such as dash and ksh) gets the `PATH` step without the `go-dist` shell function, so `go-dist use` takes effect only in new shells. It SHALL say what a user of any other shell does, which is to set `PATH` by hand.
+
+#### Scenario: Reader uses a POSIX shell such as dash
+- **WHEN** a reader looks for dash or ksh
+- **THEN** the README says `sh` is supported with the `PATH` step only, without the `go-dist` function, and that the installer does not edit its startup file
 
 #### Scenario: Reader uses an unlisted shell
-- **WHEN** a reader looks for nushell, PowerShell, or dash
+- **WHEN** a reader looks for nushell or PowerShell
 - **THEN** the README says they are not supported by the installer or `go-dist init`, and says what to do instead
 
 #### Scenario: Shell list drifts from the tool
-- **WHEN** the shells `go-dist init` accepts differ from the shells the README names
+- **WHEN** the shells `go-dist init` accepts differ from the shells the README names for it
 - **THEN** a test fails before release
 
 ### Requirement: Pre-1.0 stability policy
-A stability policy, at `docs/stability.md` and linked from the README, SHALL state what users can rely on within a minor version (commands and flags, exit statuses, the JSON `schema` number, MCP tool names), how a breaking change is signalled, and that defaults may change before 1.0 only with a changelog entry.
-
-#### Scenario: Breaking change is released
-- **WHEN** a release changes a command, flag, exit status, JSON field, or MCP tool name that the policy lists as stable
-- **THEN** the minor number rises and the changelog entry is marked as breaking
-
-#### Scenario: Default changes before 1.0
-- **WHEN** a release changes a default, such as `go_dist_go` becoming opt-in
-- **THEN** the changelog entry for that release says so
+A stability policy, at `docs/stability.md` and linked from the README, SHALL state what users can rely on within a minor version (commands and flags, exit statuses, the JSON `schema` number, MCP tool names), and that a default change which makes a previously working invocation fail is a breaking change even when framed as a default.
 
 #### Scenario: Reader looks for the policy
 - **WHEN** a reader follows the README's compatibility section
 - **THEN** it links to `docs/stability.md`, and the link resolves
+
+#### Scenario: Default change makes an invocation fail
+- **WHEN** a release changes a default so that a call that worked before is refused, as 0.6.0 did when `go_dist_go` became opt-in
+- **THEN** the policy classes it as breaking and the release is marked as breaking
+
+#### Scenario: Default change that breaks nothing
+- **WHEN** a release changes a default and every previously working invocation still works
+- **THEN** the changelog entry says so, and the release is not marked as breaking
+
+### Requirement: Breaking changes are marked by commit convention
+The stability policy and CONTRIBUTING.md SHALL state that a breaking change is marked by a `!` after the commit type or a `BREAKING CHANGE:` footer in a commit message, because that is what Release Please turns into a **BREAKING** changelog entry, and that the marker belongs in a commit message, not only in the pull request description. The release pull request checklist or a commit-message check SHALL catch a breaking change that lacks the marker.
+
+#### Scenario: Contributor makes a breaking change
+- **WHEN** a contributor changes a stable surface
+- **THEN** CONTRIBUTING.md tells them to mark the commit with `!` or a `BREAKING CHANGE:` footer
+
+#### Scenario: Marker is missing
+- **WHEN** a change to a stable surface merges without the marker
+- **THEN** the release pull request checklist, or the commit-message check if one is added, flags it before the release

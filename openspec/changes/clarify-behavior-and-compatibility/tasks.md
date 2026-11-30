@@ -3,12 +3,13 @@
 ## 1. Stability policy
 
 - [ ] 1.1 Write `docs/stability.md` (stable surface, how breaks are signalled, defaults that may change, the `go_dist_go` example) and verify every command, exit status, `schema` and tool name it lists exists in the tool
-- [ ] 1.2 Point CONTRIBUTING.md's pre-1.0 paragraph at the policy and verify the link resolves
+- [ ] 1.2 Point CONTRIBUTING.md's pre-1.0 paragraph at the policy, add the `!` / `BREAKING CHANGE:` commit convention there and in the policy, and verify the link resolves
+- [ ] 1.3 Add a "breaking changes carry the marker" item to the release pull request checklist and verify it appears in the checklist
 
 ## 2. README
 
 - [ ] 2.1 Add a "Behavior and compatibility" section answering the four questions, linked to `docs/stability.md`, and add it to the header link row
-- [ ] 2.2 Extend `readme_test.go`: section and link exist, exit numbers 125 and 3 are stated, shells named equal `supportedShells`; verify `go test -run README` passes and fails when a shell is removed from the README
+- [ ] 2.2 Extend `readme_test.go`: section and link exist, exit numbers 125 and 3 are stated, the `init` shells named equal `supportedShells`, the installer list is separate, `sh` is described as `PATH` only, and `use`/`exec --no-install` on a missing version print no `fix` text; verify `go test -run README` passes and fails when a shell is removed from the README
 
 ## 3. Site
 
